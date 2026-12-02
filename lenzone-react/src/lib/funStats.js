@@ -294,6 +294,11 @@ export function tradeFleece(latestCompletedWeek, afcData, nfcData, afcSeason, nf
     const p = playersDB?.[id];
     return p ? `${p.first_name || ''} ${p.last_name || ''}`.trim() || id : id;
   };
+  // Points over replacement level (the same baseline the waiver and draft meters use), so a QB's
+  // points and a kicker's aren't treated as equal. Shown next to raw lineup points; the grade itself
+  // stays on raw points everyone can check in Sleeper.
+  const { valueOn } = valueTools(latestCompletedWeek, afcData, nfcData, afcSeason, nfcSeason, playersDB);
+  const stillOnRoster = (data, id, manager) => Boolean((data?.rosters || []).find(r => r.manager === manager)?.players?.includes(id));
 
   // Points a player scored in the weeks `manager` started him, from startWeek on.
   const startedPoints = (season, startWeek, id, manager) => {
@@ -345,12 +350,19 @@ export function tradeFleece(latestCompletedWeek, afcData, nfcData, afcSeason, nf
         const manager = managerOf(rid);
         const got = Object.entries(t.adds || {}).filter(([, to]) => to === rid).map(([id]) => {
           const { points, starts } = startedPoints(season, startWeek, id, manager);
-          return { id, name: nameOf(id), pos: position(id), points, starts, projected: projectedFor(data, id, manager), line: weeklyLine(season, id) };
+          return {
+            id, name: nameOf(id), pos: position(id), team: playersDB?.[id]?.team || null, points, starts, projected: projectedFor(data, id, manager),
+            vor: valueOn(season, startWeek, id, manager).value, onRoster: stillOnRoster(data, id, manager), line: weeklyLine(season, id)
+          };
         });
         const faab = (t.waiver_budget || []).reduce((sum, b) => sum + (b.receiver === rid ? b.amount : b.sender === rid ? -b.amount : 0), 0);
+        // Draft picks this side received. Picks have no points to grade, so they're listed, not scored.
+        const picks = (t.draft_picks || []).filter(p => p.owner_id === rid)
+          .map(p => ({ season: p.season, round: p.round, from: managerOf(p.roster_id) || null }));
         return {
-          rosterId: rid, manager, conf, got, faab,
+          rosterId: rid, manager, conf, got, faab, picks,
           points: got.reduce((s, p) => s + p.points, 0),
+          vor: got.reduce((s, p) => s + p.vor, 0),
           projected: got.reduce((s, p) => s + p.projected, 0)
         };
       }).filter(s => s.manager);
@@ -376,7 +388,7 @@ export function tradeFleece(latestCompletedWeek, afcData, nfcData, afcSeason, nf
       else grade = (TRADE_GRADES.find(g => share >= g.min) || TRADE_GRADES[TRADE_GRADES.length - 1]).label;
       const winner = grade === 'Too early' || grade === 'Even' ? null : leader.manager;
       trades.push({
-        id: t.transaction_id, week: startWeek, conf, created: t.created || 0, weeks, sides,
+        id: t.transaction_id, week: startWeek, conf, created: t.created || 0, weeks, sides, hasPicks: sides.some(s => s.picks.length > 0),
         grade, winner, share, projectedLeader: projShare >= 0.55 ? projLeader.manager : null, projShare
       });
     });

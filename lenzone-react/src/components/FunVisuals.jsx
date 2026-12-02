@@ -466,6 +466,7 @@ export function TradeCard({ trade }) {
         <span className="flex flex-wrap items-center gap-2">
           <span className={`rounded-full px-2 py-0.5 text-[10px] font-black uppercase tracking-wider ${GRADE_STYLE[trade.grade]}`}>{trade.grade}</span>
           {winnerSide && <span className="text-[var(--text2)]">{displayName(winnerSide.manager, winnerSide.conf)} got {Math.round(trade.share * 100)}% of the lineup points</span>}
+          {trade.hasPicks && <span className="rounded-full border border-dashed border-[var(--border2)] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[var(--text2)]" title="Draft picks have no points yet, so this grade only covers the players in the deal">Includes picks · players only graded</span>}
           {trade.grade === 'Too early' && (
             <span className="text-[var(--text2)]">
               {projLeader ? `Projections favor ${displayName(projLeader.manager, projLeader.conf)} (${Math.round(trade.projShare * 100)}%)` : 'Projections see it as even'}
@@ -484,21 +485,26 @@ export function TradeCard({ trade }) {
               </span>
               <span className={`shrink-0 text-right text-xs font-black ${s.manager === trade.winner ? 'text-[var(--pos)]' : trade.winner ? 'text-[var(--neg)]' : 'text-[var(--text2)]'}`}>
                 {s.points.toFixed(1)} lineup pts
-                <span className="block text-[10px] font-semibold text-[var(--muted)]">{s.projected.toFixed(0)} projected rest of season</span>
+                <span className="block text-[10px] font-semibold text-[var(--muted)]">{signed(s.vor, 0)} over replacement · {s.projected.toFixed(0)} proj. rest of season</span>
               </span>
             </div>
             <ul className="mt-1.5 space-y-1">
               {s.got.map(p => (
                 <li key={p.id} className="flex items-center justify-between gap-2 text-[11px]">
                   <span className="min-w-0 truncate text-[var(--text2)]">
-                    <span className="font-semibold text-[var(--text)]">{p.name}</span>{p.pos ? ` ${p.pos}` : ''}
-                    <span className="block text-[10px] text-[var(--muted)]">{p.points.toFixed(1)} pts in {p.starts} start{p.starts === 1 ? '' : 's'} · {p.projected.toFixed(0)} proj.</span>
+                    <span className="font-semibold text-[var(--text)]">{p.name}</span>{[p.pos, p.team].filter(Boolean).length ? ` ${[p.pos, p.team].filter(Boolean).join(' · ')}` : ''}
+                    <span className="block text-[10px] text-[var(--muted)]">{p.points.toFixed(1)} pts in {p.starts} start{p.starts === 1 ? '' : 's'} · {signed(p.vor, 0)} over replacement{p.onRoster ? ` · ${p.projected.toFixed(0)} proj.` : ' · no longer on this roster'}</span>
                   </span>
                   <PlayerTradeLine player={p} tradeWeek={trade.week} manager={s.manager} maxPts={maxPts} />
                 </li>
               ))}
               {!s.got.length && <li className="text-[11px] text-[var(--muted)]">No players</li>}
             </ul>
+            {s.picks?.length > 0 && (
+              <p className="mt-1 text-[11px] font-semibold text-[var(--text2)]">
+                Picks: {s.picks.map(pk => `${pk.season} round ${pk.round}${pk.from && pk.from !== s.manager ? ` (from ${displayName(pk.from, s.conf)})` : ''}`).join(', ')}
+              </p>
+            )}
             {s.faab !== 0 && (
               <p className="mt-1 text-[11px] font-semibold text-[var(--muted)]">{s.faab > 0 ? `+$${s.faab} FAAB received` : `$${-s.faab} FAAB sent`}</p>
             )}

@@ -866,6 +866,9 @@ export default function MySeasonTab({
   const luckTotal = weeks.reduce((s, w) => s + (w.lpEarned - w.lpExpected), 0);
   const projWeeks = weeks.filter(w => Number.isFinite(w.projected));
   const projTotal = projWeeks.reduce((s, w) => s + (w.score - w.projected), 0);
+  // Players moved by trade: acquired by you vs. sent to other teams (picks and FAAB aren't players).
+  const playersTradedIn = report.tradeList.reduce((s, tr) => s + (tr.mine?.got?.length || 0), 0);
+  const playersTradedOut = report.tradeList.reduce((s, tr) => s + tr.theirs.reduce((x, o) => x + (o.got?.length || 0), 0), 0);
 
   const tiles = [
     row && { label: 'Points for', value: row.pf.toFixed(0), caption: `${ordinal(report.pfRank)} of ${report.leagueSize} teams · ${(weeks.length ? row.pf / weeks.length : 0).toFixed(1)} a week` },
@@ -902,7 +905,8 @@ export default function MySeasonTab({
         </ul>
       ) : null },
     report.sitStart && { label: 'Bench points', value: report.sitStart.left.toFixed(0), caption: `Left on the bench vs. your best possible lineup. You started ${report.sitStart.pct.toFixed(1)}% of it${report.sitStart.worst ? `; worst was Week ${report.sitStart.worst.week} (${report.sitStart.worst.left.toFixed(1)})` : ''}.` },
-    { label: 'Waiver moves', value: report.moves, caption: `${report.moves === 1 ? 'Add or drop' : 'Adds and drops'} on the waiver wire and free agency${report.faabTotal ? `, with $${report.faabTotal} of FAAB bid on pickups` : ''}.`,
+    { label: 'Roster moves', value: row?.moves ?? report.moves,
+      caption: `${report.movesRank ? `${ordinal(report.movesRank.overall)} most in the league and ${ordinal(report.movesRank.conf)} in the ${conf} (league average ${report.movesRank.avg.toFixed(1)}, most ${report.movesRank.most}). ` : ''}Every completed waiver claim, free-agent add, drop and trade, same as the standings. ${report.moves} waiver / free-agent · ${report.tradeList.length} trade${report.tradeList.length === 1 ? '' : 's'} (${playersTradedIn} player${playersTradedIn === 1 ? '' : 's'} in, ${playersTradedOut} out)${report.faabTotal ? ` · $${report.faabTotal} FAAB bid` : ''}.`,
       detail: report.faabByWeek.length ? (
         <div className="space-y-2.5">
           <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted)]">FAAB by week</div>

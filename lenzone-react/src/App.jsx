@@ -722,6 +722,7 @@ function StandingsTable({ conf, rows: standingRows, afcData, nfcData, latestComp
               <SortHeader label="Playoff Odds" sortKey="playoffPct" activeKey={sortKey} dir={sortDir} onClick={handleSort} title={PLAYOFF_ODDS_METHOD} />
               <th className="py-2 px-2 whitespace-nowrap font-semibold" title="Where each team would be seeded if the season ended today">{latestCompletedWeek >= 14 ? 'Postseason' : 'Seed Today'}</th>
               <SortHeader label="Last 4" sortKey="form" activeKey={sortKey} dir={sortDir} onClick={handleSort} title="Record over the last 4 weeks, counting both games each week. Hover a team for week-by-week results." />
+              <SortHeader label="Moves" sortKey="moves" activeKey={sortKey} dir={sortDir} onClick={handleSort} title="Roster moves this season: every completed waiver claim, free-agent add, drop and trade" />
               {dramaScores && <SortHeader label="Drama" sortKey="drama" activeKey={sortKey} dir={sortDir} onClick={handleSort} title={DRAMA_TITLE} />}
               {latestCompletedWeek < 14 && <th className="py-2 px-2 whitespace-nowrap font-semibold" title="Next week's in-conference and cross-conference opponents">Week {latestCompletedWeek + 1}</th>}
             </tr>
@@ -753,6 +754,7 @@ function StandingsTable({ conf, rows: standingRows, afcData, nfcData, latestComp
                 <td className="py-2 px-2"><PlayoffOddsCell item={item} /></td>
                 <td className="py-2 px-2"><SeedPill postseason={postseason} /></td>
                 <td className="py-2 px-2"><RecentForm form={item.form} /></td>
+                <td className="py-2 px-2 tabular-nums font-semibold" title="Roster moves this season: waiver claims, free-agent adds, drops and trades">{item.moves ?? 0}</td>
                 {dramaScores && <td className="py-2 px-2 tabular-nums" title={DRAMA_TITLE}><span className={item.drama > 0 ? 'font-bold text-[var(--text)]' : 'text-[var(--muted)]'}>{item.drama}</span></td>}
                 {latestCompletedWeek < 14 && <td className="py-2 px-2"><NextOpponents next={item.next} conf={item.conf} /></td>}
               </tr>
@@ -786,7 +788,10 @@ function StandingsTable({ conf, rows: standingRows, afcData, nfcData, latestComp
                 {whole && <span className={`shrink-0 text-[9px] font-bold px-1 rounded-full ${style.badge}`}>{item.conf}</span>}
               </div>
               <PrizeBadges prizes={prizeBadges?.[`${item.conf}:${item.manager}`]} className="mt-0.5" />
-              {item.drama > 0 && <div className="text-[10px] font-semibold uppercase tracking-wide text-[var(--muted)]" title={DRAMA_TITLE}>Drama {item.drama}</div>}
+              <div className="text-[10px] font-semibold uppercase tracking-wide text-[var(--muted)]">
+                <span title="Roster moves this season">Moves {item.moves ?? 0}</span>
+                {item.drama > 0 && <span title={DRAMA_TITLE}> · Drama {item.drama}</span>}
+              </div>
             </div>
             <span className="hidden sm:block text-right tabular-nums font-semibold text-[var(--text2)]">{item.overallRecord}</span>
             <span className={`text-right font-extrabold tabular-nums ${style.text}`}>{item.totalPts.toFixed(1)}</span>

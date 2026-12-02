@@ -378,12 +378,20 @@ export function buildSeasonReport({
 
   const row = standings.find(r => r.manager === manager && r.conf === conf) || null;
   const pfRank = row ? 1 + standings.filter(r => r.pf > row.pf).length : null;
+  // Roster moves (the standings number), ranked most to fewest in the whole league and in your conference.
+  const movesRank = row ? {
+    overall: 1 + standings.filter(r => (r.moves || 0) > (row.moves || 0)).length,
+    conf: 1 + standings.filter(r => r.conf === conf && (r.moves || 0) > (row.moves || 0)).length,
+    confTeams: standings.filter(r => r.conf === conf).length,
+    most: Math.max(...standings.map(r => r.moves || 0)),
+    avg: standings.reduce((s, r) => s + (r.moves || 0), 0) / standings.length
+  } : null;
   const key = `${conf}:${manager}`;
   const myFleece = (fleece?.byTeam || []).find(t => t.manager === manager) || null;
   const dramaRow = (drama || []).find(r => r.manager === manager && r.conf === conf) || null;
 
   return {
-    row, pfRank, leagueSize: standings.length,
+    row, pfRank, movesRank, leagueSize: standings.length,
     weeks, games, mean, spread,
     allPlay: weeks.length ? allPlay : null,
     winStreak: longestRun(g => g.margin > 0), lossStreak: longestRun(g => g.margin < 0),

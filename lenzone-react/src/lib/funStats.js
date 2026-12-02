@@ -470,6 +470,7 @@ export function draftValue(latestCompletedWeek, afcData, nfcData, afcSeason, nfc
   return {
     byTeam: Object.values(byManager).sort((a, b) => b.net - a.net),
     best: sorted.slice(0, 5),
-    worst: sorted.slice(-5).reverse()
+    worst: sorted.slice(-5).reverse(),
+    picks
   };
 }

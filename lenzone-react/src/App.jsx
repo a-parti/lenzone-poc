@@ -3,7 +3,7 @@ import { Trophy, Swords, Megaphone, RefreshCw, X, Activity, ListOrdered, Users, 
 import AnimatedLogo from './components/AnimatedLogo';
 import { CONF_STYLES } from './lib/theme';
 import {
-  fetchSleeperLeague, fetchFullSeasonData, fetchWeekMatchups, fetchPlayersDB, fetchSeasonTransactions, fetchWeekTransactions, fetchDraftPicks, fetchAllWeekProjections, fetchWeekProjections, fetchNflState, fetchNflSchedule
+  fetchSleeperLeague, fetchFullSeasonData, fetchWeekMatchups, fetchPlayersDB, fetchSeasonTransactions, fetchWeekTransactions, fetchDraftPicks, fetchAllWeekProjections, fetchWeekProjections, fetchNflState, fetchNflSchedule, fetchSeasonStats
 } from './lib/sleeperApi';
 import { fetchWeekKickoffInfo, fetchNflHeadlines, fetchNflPlayerNotes, filterPlayerNotesForPlayers, filterHeadlinesForPlayers } from './lib/espnApi';
 import {
@@ -1390,6 +1390,15 @@ export default function App() {
 
   // Real NFL schedule (which teams play, the date, and real game status) -- powers the "game day"
   // indicator on rosters/players and the Home tab's This Week's Games panel.
+  // Real weekly box-score stats for the My Season stat grid. Large, so only fetched once someone
+  // opens that tab, and again only when another week completes.
+  const [seasonStats, setSeasonStats] = useState({ throughWeek: 0, byWeek: {} });
+  useEffect(() => {
+    if (activeTab !== 'myseason' || latestCompletedWeek < 1 || seasonStats.throughWeek === latestCompletedWeek) return;
+    let cancelled = false;
+    fetchSeasonStats(SEASON_YEAR, latestCompletedWeek).then(byWeek => { if (!cancelled) setSeasonStats({ throughWeek: latestCompletedWeek, byWeek }); });
+    return () => { cancelled = true; };
+  }, [activeTab, latestCompletedWeek, seasonStats.throughWeek]);
   const [nflSchedule, setNflSchedule] = useState({ byTeamWeek: {}, games: [] });
   useEffect(() => {
     fetchNflSchedule(SEASON_YEAR).then(setNflSchedule);
@@ -2350,6 +2359,8 @@ export default function App() {
               standingsHistory={standingsHistory} playersDB={playersDB} draft={funDraft}
               afcTransactions={afcTransactions} nfcTransactions={nfcTransactions}
               afcRosterIdMap={afcData.rosterIdMap} nfcRosterIdMap={nfcData.rosterIdMap}
+              afcData={afcData} nfcData={nfcData} projectionsByWeek={weekProjectionsByWeek} nflByTeamWeek={nflSchedule.byTeamWeek}
+              weekStats={seasonStats.byWeek} statsLoaded={seasonStats.throughWeek === latestCompletedWeek}
             />
           </Suspense>
         )}

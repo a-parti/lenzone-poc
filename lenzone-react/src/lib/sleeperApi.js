@@ -152,6 +152,37 @@ export async function fetchAllWeekProjections(season, seasonWeeks) {
   return byWeek;
 }
 
+// Real weekly box-score stats (passing/rushing/receiving yards, sacks, field goals...) for every
+// player and team defense, from Sleeper's own stats feed. Each week's payload is large, so only the
+// stat keys the My Season stat grid reads are kept. A week that fails to load is simply left out.
+const SEASON_STAT_KEYS = [
+  'pass_att', 'pass_cmp', 'pass_yd', 'pass_td', 'pass_int', 'pass_sack', 'pass_lng', 'pass_fd',
+  'rush_att', 'rush_yd', 'rush_td', 'rush_lng', 'rush_fd',
+  'rec_tgt', 'rec', 'rec_yd', 'rec_td', 'rec_lng', 'rec_fd',
+  'fum_lost', 'fgm', 'fga', 'fgm_lng', 'xpm', 'xpa',
+  'sack', 'int', 'ff', 'fum_rec', 'def_td', 'def_st_td', 'safe', 'pts_allow', 'yds_allow', 'gp'
+];
+export async function fetchSeasonStats(season, throughWeek) {
+  const weeks = Array.from({ length: throughWeek }, (_, i) => i + 1);
+  const byWeek = {};
+  await Promise.all(weeks.map(async w => {
+    try {
+      const res = await fetch(`https://api.sleeper.app/v1/stats/nfl/regular/${season}/${w}`).then(r => r.json());
+      if (!res || typeof res !== 'object') return;
+      const slim = {};
+      Object.entries(res).forEach(([id, stats]) => {
+        const kept = {};
+        SEASON_STAT_KEYS.forEach(k => { if (Number.isFinite(stats?.[k])) kept[k] = stats[k]; });
+        if (Object.keys(kept).length) slim[id] = kept;
+      });
+      byWeek[w] = slim;
+    } catch (err) {
+      console.error(`Failed to fetch Week ${w} stats:`, err);
+    }
+  }));
+  return byWeek;
+}
+
 // Full NFL player dictionary (multi-MB). Fetched once per session, kept in memory only.
 export async function fetchPlayersDB() {
   try {

@@ -495,51 +495,67 @@ function WinAndIn({ teams, week }) {
   );
 }
 
-// Teams within one week's best-case swing (3 LP) of the 5th-place LP line: those holding a spot who
-// could slip into the wild-card pool, and those outside who could climb into the top 5.
-const BUBBLE_LP_RANGE = 3;
-function BubbleWatch({ rows, conf }) {
+// "Last spots": the two places a conference's playoff field is still decided, one short block each.
+//   Seed 5 is the last spot won on LP. Shows the teams within one week's best swing (3 LP) of it.
+//   Seed 6 (wild card) goes to the most total points among everyone outside the top 5.
+// Each block states its own rule, so the card reads without knowing the format.
+const LAST_SPOT_LP_RANGE = 3;
+function LastSpots({ rows, conf, latestCompletedWeek }) {
   const sorted = [...rows].sort((a, b) => b.totalPts - a.totalPts || b.pf - a.pf);
   if (sorted.length < 7) return null;
-  const lastIn = sorted[4].totalPts;
-  const firstOut = sorted[5].totalPts;
-  const inSide = sorted.slice(0, 5).filter(t => t.totalPts - firstOut <= BUBBLE_LP_RANGE);
-  const outSide = sorted.slice(5).filter(t => lastIn - t.totalPts <= BUBBLE_LP_RANGE);
-  if (inSide.length === 0 && outSide.length === 0) return null;
+  const final = latestCompletedWeek >= 14;
+  const fifth = sorted[4];
   const lp = n => (Number.isInteger(n) ? n : n.toFixed(1));
-  const Row = ({ team, rank, label, tone }) => (
+  // The 5th and 6th teams always show; anyone else shows only if within a week's swing of the line.
+  const lpRows = sorted.map((t, i) => ({ t, rank: i + 1 })).filter(({ t, rank }) =>
+    rank === 5 || rank === 6 || Math.abs(t.totalPts - fifth.totalPts) <= LAST_SPOT_LP_RANGE);
+  const outside = sorted.slice(5).sort((a, b) => b.pf - a.pf || b.totalPts - a.totalPts).slice(0, 4);
+  const leaderPf = outside[0].pf;
+  const Row = ({ team, rank, right, sub, subTone = 'text-[var(--muted)]' }) => (
     <li className="flex items-center justify-between gap-3 py-1.5 text-sm">
       <span className="flex items-center gap-2 min-w-0">
         <span className="w-5 shrink-0 text-[var(--muted)] font-bold tabular-nums">{rank}</span>
         <TeamName manager={team.manager} conf={conf} className="font-semibold" />
       </span>
       <span className="shrink-0 text-right tabular-nums leading-tight">
-        <span className="block text-[var(--text2)]">{lp(team.totalPts)} LP</span>
-        <span className={`block text-[11px] font-bold ${tone}`}>{label}</span>
+        <span className="block text-[var(--text2)]">{right}</span>
+        <span className={`block text-[11px] font-bold ${subTone}`}>{sub}</span>
       </span>
     </li>
   );
   return (
     <div className="bg-[var(--surface)] border border-[var(--border)] rounded-xl px-4 py-3 shadow-sm">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${CONF_STYLES[conf].badge}`}>{conf}</span>
-          <span className="tracking-wider text-xs uppercase font-semibold text-[var(--text2)]">On the bubble · Top-5 line</span>
-        </div>
-        <span className="text-[11px] text-[var(--muted)]">Within {BUBBLE_LP_RANGE} LP of the 5th spot (one week's best swing)</span>
+      <div className="flex items-center gap-2">
+        <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${CONF_STYLES[conf].badge}`}>{conf}</span>
+        <span className="tracking-wider text-xs uppercase font-semibold text-[var(--text2)]">Last spots</span>
       </div>
-      <ol className="mt-2 divide-y divide-[var(--border)]/60">
-        {inSide.map(t => {
-          const rank = sorted.indexOf(t) + 1;
-          const cushion = t.totalPts - firstOut;
-          return <Row key={t.manager} team={t} rank={rank} tone="text-[var(--live)]" label={cushion === 0 ? 'In, level with the first team out' : `In, ${lp(cushion)} LP clear`} />;
-        })}
-        {outSide.map(t => {
-          const rank = sorted.indexOf(t) + 1;
-          const gap = lastIn - t.totalPts;
-          return <Row key={t.manager} team={t} rank={rank} tone="text-[var(--muted)]" label={gap === 0 ? 'Out, level with the 5th spot' : `Out, ${lp(gap)} LP back`} />;
-        })}
-      </ol>
+
+      <div className="mt-3">
+        <div className="text-sm font-bold text-[var(--text)]">Seed 5 · decided by {STANDINGS_PTS.short}</div>
+        <p className="text-[11px] text-[var(--muted)]">Seeds 1–5 go to the teams with the most {STANDINGS_PTS.short}. Showing teams within {LAST_SPOT_LP_RANGE} {STANDINGS_PTS.short} (one week's best swing) of the 5th spot.</p>
+        <ol className="mt-1 divide-y divide-[var(--border)]/60">
+          {lpRows.map(({ t, rank }) => {
+            const diff = t.totalPts - fifth.totalPts;
+            const inSpot = rank <= 5;
+            const sub = rank === 5 ? 'Holds the 5th spot'
+              : inSpot ? `In, ${lp(diff)} ahead`
+              : diff === 0 ? 'Out, tied with the 5th spot' : `Out, ${lp(-diff)} behind`;
+            return <Row key={t.manager} team={t} rank={rank} right={`${lp(t.totalPts)} ${STANDINGS_PTS.short}`} sub={sub} subTone={inSpot ? 'text-[var(--live)]' : 'text-[var(--muted)]'} />;
+          })}
+        </ol>
+      </div>
+
+      <div className="mt-3 border-t border-[var(--border)]/60 pt-3">
+        <div className="text-sm font-bold text-[var(--text)]">Seed 6 · wild card, decided by total points</div>
+        <p className="text-[11px] text-[var(--muted)]">Goes to the team with the most total points among those outside the top 5. Record doesn't matter.</p>
+        <ol className="mt-1 divide-y divide-[var(--border)]/60">
+          {outside.map((t, i) => (
+            <Row key={t.manager} team={t} rank={i + 1} right={`${t.pf.toFixed(1)} pts`}
+              sub={i === 0 ? (final ? 'Won the wild card' : 'Holds the wild card') : `${(leaderPf - t.pf).toFixed(1)} behind`}
+              subTone={i === 0 ? 'text-[var(--live)]' : 'text-[var(--muted)]'} />
+          ))}
+        </ol>
+      </div>
     </div>
   );
 }
@@ -2301,15 +2317,9 @@ export default function App() {
                       <PlayoffRace rows={nfcStandings} conf="NFC" />
                       <PlayoffRace rows={afcStandings} conf="AFC" />
                     </div>
-                    {latestCompletedWeek < SEASON_WEEKS && (
-                      <div className="grid gap-4 lg:grid-cols-2">
-                        <BubbleWatch rows={nfcStandings} conf="NFC" />
-                        <BubbleWatch rows={afcStandings} conf="AFC" />
-                      </div>
-                    )}
                     <div className="grid gap-4 lg:grid-cols-2">
-                      <WildcardRace rows={nfcStandings} conf="NFC" latestCompletedWeek={latestCompletedWeek} />
-                      <WildcardRace rows={afcStandings} conf="AFC" latestCompletedWeek={latestCompletedWeek} />
+                      <LastSpots rows={nfcStandings} conf="NFC" latestCompletedWeek={latestCompletedWeek} />
+                      <LastSpots rows={afcStandings} conf="AFC" latestCompletedWeek={latestCompletedWeek} />
                     </div>
                     {rootingGuide && (
                       <WhoToRootFor

@@ -1,4 +1,6 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useRosterModal } from '../context/RosterModalContext';
+import { useMatchupPreview } from '../context/MatchupPreviewContext';
 import { Check, Clipboard, Crown, Minus, Plus, Presentation, RotateCcw, Shirt, Trophy, Utensils, Wine } from 'lucide-react';
 import { useNameDisplay } from '../context/NameDisplayContext';
 import { useTeamLogo } from '../context/TeamLogoContext';
@@ -379,8 +381,76 @@ function setupText(conf, bracket, toilet) {
   return `${conf} PLAYOFFS\nByes: ${label(bracket.byes[0])}, ${label(bracket.byes[1])}\n${label(bracket.first[0].teamA)} vs ${label(bracket.first[0].teamB)}\n${label(bracket.first[1].teamA)} vs ${label(bracket.first[1].teamB)}`;
 }
 
-function BracketSection({ toilet, afc, nfc, currentWeek, activeManager, onHover, onSelect, copied, onCopy, overallPrize }) {
+// What a team has ahead of it: its next unfinished game (or last game, once it's out or has won),
+// described from the bracket itself, so nothing here is estimated.
+function pathFor(bracket, manager) {
+  const games = [...bracket.first, ...bracket.second, bracket.final];
+  const mine = games.filter(g => g.teamA?.manager === manager || g.teamB?.manager === manager);
+  const hasBye = bracket.byes.some(t => t?.manager === manager);
+  const game = mine.find(g => g.status !== 'final') || mine[mine.length - 1] || null;
+  if (hasBye && !mine.some(g => g.week === 16)) {
+    const slot = bracket.byes.findIndex(t => t?.manager === manager);
+    const feeder = bracket.first[slot];
+    return { game: null, text: `First-round bye. Week 16 vs the winner of #${feeder.teamA?.seed ?? '—'} / #${feeder.teamB?.seed ?? '—'}.` };
+  }
+  if (!game) return { game: null, text: 'Not in a bracket game yet.' };
+  const opp = game.teamA?.manager === manager ? game.teamB : game.teamA;
+  const scores = game.scores;
+  const label = game.week === 15 ? 'Quarterfinal' : game.week === 16 ? 'Semifinal' : 'Final';
+  if (!opp?.manager) return { game, text: `Week ${game.week} ${label}: opponent decided by the earlier round.` };
+  const scoreText = scores ? ` · ${scores[manager]?.toFixed(2)} to ${scores[opp.manager]?.toFixed(2)}` : '';
+  return { game, text: `Week ${game.week} ${label} vs #${opp.rank ?? opp.seed} ${opp.manager}${game.status === 'final' ? ' (final)' : game.status === 'live' ? ' (live)' : ''}${scoreText}` };
+}
+
+function TeamPopup({ teamKey, afc, nfc, onClose }) {
+  const { displayName } = useNameDisplay();
+  const { openRoster } = useRosterModal();
+  const { openPreview } = useMatchupPreview();
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+  const [conf, manager] = [teamKey.split(':')[0], teamKey.slice(teamKey.indexOf(':') + 1)];
+  const bracket = conf === 'NFC' ? nfc : afc;
+  const team = [...bracket.seeds.values()].find(t => t.manager === manager);
+  if (!team) return null;
+  const { game, text } = pathFor(bracket, manager);
+  const canPreview = game?.teamA?.manager && game?.teamB?.manager;
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" data-export-ignore="true" onClick={onClose}>
+      <div role="dialog" aria-label={`${displayName(manager, conf)} bracket details`} onClick={e => e.stopPropagation()}
+        className="w-full max-w-sm rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-xl">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <div className="truncate font-display text-lg font-extrabold text-[var(--text)]">{displayName(manager, conf)}</div>
+            <div className="text-xs font-semibold text-[var(--text2)]">{conf} #{team.rank ?? team.seed} · {team.overallRecord}</div>
+          </div>
+          <button type="button" onClick={onClose} aria-label="Close" className="rounded-lg px-2 py-1 text-sm font-bold text-[var(--muted)] hover:text-[var(--text)]">✕</button>
+        </div>
+        <div className="mt-3 grid grid-cols-2 gap-2 text-center">
+          <div className="rounded-lg bg-[var(--surface2)] py-2"><div className="text-base font-black tabular-nums">{team.totalPts.toFixed(1)}</div><div className="text-[10px] font-semibold uppercase text-[var(--muted)]">LP</div></div>
+          <div className="rounded-lg bg-[var(--surface2)] py-2"><div className="text-base font-black tabular-nums">{team.pf.toFixed(1)}</div><div className="text-[10px] font-semibold uppercase text-[var(--muted)]">Points for</div></div>
+        </div>
+        <p className="mt-3 text-sm text-[var(--text2)]">{text}</p>
+        <div className="mt-4 flex gap-2">
+          <button type="button" onClick={() => { onClose(); openRoster(manager, conf); }}
+            className="flex-1 rounded-lg border border-[var(--border2)] bg-[var(--surface2)] py-2 text-sm font-bold text-[var(--text)]">View roster</button>
+          {canPreview && (
+            <button type="button" onClick={() => { onClose(); openPreview(manager, conf, game.week); }}
+              className="flex-1 rounded-lg bg-[var(--accent)] py-2 text-sm font-bold text-[var(--accent-text)]">Matchup preview</button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function BracketSection({ toilet, afc, nfc, currentWeek, activeManager, onHover, onSelect: toggleHighlight, copied, onCopy, overallPrize }) {
   const exportRef = useRef(null);
+  const [popup, setPopup] = useState(null);
+  // A click still highlights the team's path, and now also opens its details.
+  const onSelect = (teamKey) => { toggleHighlight(teamKey); setPopup(teamKey); };
   const imageExport = useElementPngExport(exportRef, toilet ? 'lenzone-toilet-bowl' : 'lenzone-playoff-bracket', { minWidth: 1550 });
   const [showFull, setShowFull] = useState(false);
 
@@ -420,6 +490,7 @@ function BracketSection({ toilet, afc, nfc, currentWeek, activeManager, onHover,
             <ConferenceTree conf="AFC" bracket={afc} mirrored toilet={toilet} activeManager={activeManager} onHover={onHover} onSelect={onSelect} />
           </div>
         </div>
+        {popup && <TeamPopup teamKey={popup} afc={afc} nfc={nfc} onClose={() => setPopup(null)} />}
         <div className="playoff-footnote">
           <Crown className="w-4 h-4" />
           <span>{toilet ? 'The lowest scorer advances each round. The Toilet Bowl champion picks two consequences.' : 'Conference champions are decided in Week 17. Their same Week 17 totals decide the overall LENZONE champion—no extra matchup.'}</span>

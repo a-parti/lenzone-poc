@@ -564,6 +564,8 @@ export function buildSeasonReport({
     }
     return { points, starts };
   };
+  // Picks that left your roster: what they scored in other teams' lineups afterward.
+  myPicks.forEach(p => { if (p.status !== 'kept') p.elsewhere = startedPoints(p.playerId, 1, false); });
   const moveLog = moveList.map(t => {
     const week = t.leg || 1;
     const mine = (obj) => Object.entries(obj || {}).filter(([, rid]) => String(rid) === String(myRosterId)).map(([id]) => id);

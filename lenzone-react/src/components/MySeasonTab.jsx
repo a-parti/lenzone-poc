@@ -1547,6 +1547,7 @@ function DraftReview({ picks }) {
             <div className="text-xs">
               <div className={`font-bold ${NOW_STYLE[p.status]}`}>{p.status === 'kept' ? 'Still on your roster' : p.status === 'moved' ? `Now on ${who(p.now, p.conf)}` : 'Free agent now'}</div>
               <div className="text-[11px] text-[var(--muted)]">{p.forMeStarts ? `${p.forMePoints.toFixed(1)} pts in ${p.forMeStarts} start${p.forMeStarts === 1 ? '' : 's'} for you (${p.perStart.toFixed(1)} a start)` : 'Never started for you'}</div>
+              {p.elsewhere && <div className="text-[11px] text-[var(--muted)]">{p.elsewhere.starts ? `Since leaving: ${p.elsewhere.points.toFixed(1)} pts in ${p.elsewhere.starts} start${p.elsewhere.starts === 1 ? '' : 's'} for others` : 'Never started for anyone since leaving'}</div>}
               {(p.outWeeks.length > 0 || p.limitedWeeks.length > 0) && (
                 <div className="text-[11px] font-semibold text-[var(--live)]" title="Out: didn't play. Limited: under half his usual snaps. Only weeks he was on your roster.">
                   {p.outWeeks.length > 0 && `Out ${p.outWeeks.length} game${p.outWeeks.length === 1 ? '' : 's'} (wk ${p.outWeeks.join(', ')})`}

@@ -293,8 +293,10 @@ export function buildSeasonReport({
   const categories = CAT_DEFS.map(c => ({ ...c, keys: c.keys.filter(k => weights[k]) })).filter(c => c.keys.length);
   categories.forEach(c => c.keys.forEach(k => usedKeys.add(k)));
   Object.keys(weights).filter(k => !usedKeys.has(k)).forEach(k => categories.push({ id: k, label: k.replace(/_/g, ' '), keys: [k], other: true }));
+  const KICK_BUCKETS = ['0_19', '20_29', '30_39', '40_49', '50_59', '60p'];
   const SUM_KEYS = [...new Set(['pass_att', 'pass_cmp', 'pass_yd', 'pass_td', 'pass_int', 'pass_sack', 'pass_fd', 'rush_att', 'rush_yd', 'rush_td', 'rush_fd',
     'rec_tgt', 'rec', 'rec_yd', 'rec_td', 'fum_lost', 'fgm', 'fga', 'xpm', 'xpa', 'sack', 'int', 'ff', 'fum_rec', 'def_td', 'def_st_td', 'safe', 'pts_allow', 'yds_allow',
+    'fgmiss', 'xpmiss', ...KICK_BUCKETS.flatMap(b => [`fgm_${b}`, `fgmiss_${b}`]),
     ...Object.keys(weights)])];
   const MAX_KEYS = ['pass_lng', 'rush_lng', 'rec_lng', 'fgm_lng'];
   const hasStats = Boolean(weekStats && Object.keys(weekStats).length);
@@ -312,11 +314,12 @@ export function buildSeasonReport({
         if (!id || id === '0') return;
         const s = weekStats[w][id];
         const info = playersDB?.[id];
-        const r = rows[id] || (rows[id] = { id, name: nameOf(id), pos: info?.position || null, team: info?.team || null, gs: 0, played: 0, points: 0, sums: {}, maxes: {} });
+        const r = rows[id] || (rows[id] = { id, name: nameOf(id), pos: info?.position || null, team: info?.team || null, gs: 0, played: 0, points: 0, sums: {}, maxes: {}, log: [] });
         r.gs += 1;
         if (Number.isFinite(snap.playersPoints?.[id])) r.points += snap.playersPoints[id];
         if (!s) return;
         r.played += 1;
+        r.log.push({ week: w, s });
         SUM_KEYS.forEach(k => { if (Number.isFinite(s[k])) r.sums[k] = (r.sums[k] || 0) + s[k]; });
         MAX_KEYS.forEach(k => { if (Number.isFinite(s[k])) r.maxes[k] = Math.max(r.maxes[k] || 0, s[k]); });
       });
@@ -327,6 +330,23 @@ export function buildSeasonReport({
     const off = list.filter(r => OFFENSE.has(r.pos));
     const defs = list.filter(r => r.pos === 'DEF');
     const kicks = list.filter(r => r.pos === 'K');
+    // Field goals by distance: made, missed and attempted (made + missed) per bucket, plus totals. Also a
+    // check against the feed's own total attempts (`fga`); `gap` is nonzero if a miss had no distance bucket.
+    kicks.forEach(r => {
+      const bk = {};
+      KICK_BUCKETS.forEach(b => {
+        const made = r.sums[`fgm_${b}`] || 0, missed = r.sums[`fgmiss_${b}`] || 0;
+        bk[b] = { made, missed, att: made + missed };
+      });
+      const f50 = { made: bk['50_59'].made + bk['60p'].made, missed: bk['50_59'].missed + bk['60p'].missed };
+      f50.att = f50.made + f50.missed;
+      const fgm = r.sums.fgm || 0, fga = r.sums.fga || 0, xpm = r.sums.xpm || 0, xpa = r.sums.xpa || 0;
+      const bucketMade = KICK_BUCKETS.reduce((s, b) => s + bk[b].made, 0), bucketAtt = KICK_BUCKETS.reduce((s, b) => s + bk[b].att, 0);
+      r.kick = {
+        buckets: bk, f50, fgm, fga, fgPct: div(fgm * 100, fga), xpm, xpa, xpPct: div(xpm * 100, xpa), longFg: r.maxes.fgm_lng || 0,
+        check: { bucketMade, bucketAtt, madeGap: fgm - bucketMade, attGap: fga - bucketAtt }
+      };
+    });
     const passYd = sumOf(off, 'pass_yd'), rushYd = sumOf(off, 'rush_yd'), recYd = sumOf(off, 'rec_yd');
     const passAtt = sumOf(off, 'pass_att'), rushAtt = sumOf(off, 'rush_att'), recs = sumOf(off, 'rec');
     const defGames = defs.reduce((s, r) => s + r.played, 0);
@@ -340,6 +360,11 @@ export function buildSeasonReport({
     const explained = Object.values(catPoints).reduce((s, c) => s + c.points, 0);
     const stats = games ? {
       games, breakdown: { cats: catPoints, actual, explained },
+      // Fantasy points and starts by position, so "Compare with" can line up position totals.
+      byPos: Object.fromEntries(['QB', 'RB', 'WR', 'TE', 'K', 'DEF'].map(pos => {
+        const rs = list.filter(r => r.pos === pos);
+        return [pos, { points: rs.reduce((s, r) => s + r.points, 0), starts: rs.reduce((s, r) => s + r.gs, 0) }];
+      })),
       offense: {
         totalYards: passYd + rushYd, passYd, rushYd, recYd,
         passTd: sumOf(off, 'pass_td'), rushTd: sumOf(off, 'rush_td'), recTd: sumOf(off, 'rec_td'),
@@ -366,6 +391,47 @@ export function buildSeasonReport({
 
   const mine = hasStats ? sheetFor(manager, season) : { list: [], off: [], defs: [], kicks: [], stats: null };
   const teamStats = mine.stats;
+  // Point sources: the same per-week stats x league weights, kept per player, per category and per week,
+  // so the explorer's totals reconcile with the category bars above it.
+  const pointSources = (() => {
+    if (!hasStats) return null;
+    const cats = categories.map(c => ({ id: c.id, label: c.label, points: 0, players: [] }));
+    const catById = Object.fromEntries(cats.map(c => [c.id, c]));
+    const players = [];
+    mine.list.forEach(r => {
+      const pl = { id: r.id, name: r.name, pos: r.pos, team: r.team, points: 0, starts: r.gs, categories: [], weeks: [] };
+      const weekPts = {};
+      categories.forEach(c => {
+        const weeks = [];
+        let statTotal = 0, points = 0;
+        r.log.forEach(({ week, s }) => {
+          const stat = c.keys.reduce((a, k) => a + (Number.isFinite(s[k]) ? s[k] : 0), 0);
+          const pts = c.keys.reduce((a, k) => a + (Number.isFinite(s[k]) ? s[k] * weights[k] : 0), 0);
+          if (Math.abs(pts) < 1e-9) return;
+          weeks.push({ week, points: pts, stat });
+          statTotal += stat; points += pts;
+          weekPts[week] = (weekPts[week] || 0) + pts;
+        });
+        if (!weeks.length) return;
+        weeks.sort((a, b) => a.week - b.week);
+        pl.categories.push({ id: c.id, label: c.label, points, statTotal, weeks });
+        pl.points += points;
+        catById[c.id].points += points;
+        catById[c.id].players.push({ id: r.id, name: r.name, pos: r.pos, team: r.team, points, statTotal, starts: r.gs, weeks });
+      });
+      if (!pl.categories.length) return;
+      pl.categories.sort((a, b) => b.points - a.points);
+      pl.weeks = Object.entries(weekPts).map(([week, points]) => ({ week: Number(week), points })).sort((a, b) => a.week - b.week);
+      players.push(pl);
+    });
+    cats.forEach(c => c.players.sort((a, b) => b.points - a.points));
+    players.sort((a, b) => b.points - a.points);
+    return {
+      categories: cats.filter(c => c.players.length).sort((a, b) => b.points - a.points),
+      players,
+      total: players.reduce((s, p) => s + p.points, 0)
+    };
+  })();
   // Rank each team stat among all 24 teams and within your conference. `low` marks stats where fewer is better.
   const STAT_RANKS = [
     ['offense', 'totalYards'], ['offense', 'passYd'], ['offense', 'rushYd'], ['offense', 'recYd'], ['offense', 'touchdowns'], ['offense', 'firstDowns'],
@@ -376,9 +442,32 @@ export function buildSeasonReport({
     ['kicking', 'fgm'], ['kicking', 'fgPct'], ['kicking', 'longFg'], ['kicking', 'xpm']
   ];
   const statRanks = {};
+  // Every team's stat sheet plus league and per-conference averages, so "Compare with" reuses this
+  // pass instead of rebuilding the sheets.
+  let statCompare = null;
   if (teamStats) {
     const everyoneStats = [...afcManagers.map(m => [m, 'AFC', afcSeason]), ...nfcManagers.map(m => [m, 'NFC', nfcSeason])]
       .map(([m, c, s]) => ({ m, c, stats: m === manager ? teamStats : sheetFor(m, s).stats })).filter(x => x.stats);
+    const avgOf = (list, g, k) => {
+      const v = list.map(x => x.stats[g][k]).filter(Number.isFinite);
+      return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
+    };
+    const avg = { league: {}, AFC: {}, NFC: {} };
+    STAT_RANKS.forEach(([g, k]) => {
+      avg.league[`${g}.${k}`] = avgOf(everyoneStats, g, k);
+      ['AFC', 'NFC'].forEach(c => { avg[c][`${g}.${k}`] = avgOf(everyoneStats.filter(x => x.c === c), g, k); });
+    });
+    // Category fantasy points and position totals averaged the same way (keys `cat.<id>`, `pos.<POS>.points|starts`).
+    const meanBy = (list, fn) => avgOfList(list.map(fn));
+    ['league', 'AFC', 'NFC'].forEach(k => {
+      const pool = k === 'league' ? everyoneStats : everyoneStats.filter(x => x.c === k);
+      categories.forEach(c => { avg[k][`cat.${c.id}`] = meanBy(pool, x => x.stats.breakdown.cats[c.id]?.points); });
+      ['QB', 'RB', 'WR', 'TE', 'K', 'DEF'].forEach(pos => ['points', 'starts'].forEach(f => { avg[k][`pos.${pos}.${f}`] = meanBy(pool, x => x.stats.byPos?.[pos]?.[f]); }));
+    });
+    statCompare = {
+      sheets: Object.fromEntries(everyoneStats.map(x => [x.m, x.stats])), avg,
+      low: STAT_RANKS.filter(s => s[2] === 'low').map(s => `${s[0]}.${s[1]}`)
+    };
     STAT_RANKS.forEach(([group, key, dir]) => {
       const mineV = teamStats[group][key];
       if (mineV == null) return;
@@ -523,7 +612,7 @@ export function buildSeasonReport({
     ranks: ranks.length ? { list: ranks, best: Math.min(...ranks), worst: Math.max(...ranks), now: ranks[ranks.length - 1] } : null,
     overallRanks: overallRanks.length ? { list: overallRanks, best: Math.min(...overallRanks), worst: Math.max(...overallRanks), now: overallRanks[overallRanks.length - 1] } : null,
     bustsVsProj, risersVsProj, mostMissed, mostHurt, myPicks, draftSummary,
-    hasStats, teamStats, statRanks, statGrid, kickerRows, defenseRows, scoringWeights: weights, scoringCategories: categories,
+    hasStats, teamStats, pointSources, statRanks, statCompare, statGrid, kickerRows, defenseRows, scoringWeights: weights, scoringCategories: categories,
     lineupMisses: lineupMisses.slice(0, 6), perfectWeeks, avgLeft,
     topStarters: topStarters.slice(0, 8), bestGame, byPosition, topBench: topBench.slice(0, 5), topAgainst: topAgainst.slice(0, 5),
     dramaPlayers: dramaRow ? dramaRow.players.slice(0, 5) : [],
@@ -542,5 +631,125 @@ export function buildSeasonReport({
     trades: myFleece,
     prizes: prizes?.[key] || null,
     drama: dramaRow && dramaRow.players.length ? { score: dramaRow.score, top: dramaRow.players[0] } : null
+  };
+}
+
+// "Compare with": the second team (or average) the My Season page can lay next to yours.
+export const COMPARE_LEAGUE = 'league-average';
+export const COMPARE_CONF = 'conference-average';
+// "Draft twin": the team in the other conference's league that picked from the same draft slot.
+export const COMPARE_TWIN = 'draft-twin';
+
+const avgOfList = (list) => {
+  const v = list.filter(Number.isFinite);
+  return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
+};
+
+// Builds one normalized object for any compare target:
+//   a manager        -> their own season report (built without the box-score sheets, so it stays cheap)
+//   league / conf avg -> per-week averages over every team in the pool, from the same posted scores
+// Each week entry has score, projDelta (score minus projection), maxScore, effPct and, for managers,
+// leagueRank and luck. Anything that can't be computed is null so the page skips it.
+// `base` is the same input object buildSeasonReport takes, without manager / conf.
+export function buildCompare({ target, conf, report, base }) {
+  const { afcSeason, nfcSeason, schedule, afcManagers, nfcManagers, latestCompletedWeek, standings, afcData, nfcData, projectionsByWeek, playersDB } = base;
+  const effOf = (score, max) => (Number.isFinite(max) && max > 0 ? (score / max) * 100 : null);
+  const { draft, fleece, waiver, drama } = base;
+  // Fantasy points by position from each team's starters, the same sum the "Points by position" card uses.
+  const posTotals = (mgr, seasonOf) => {
+    const acc = {};
+    for (let w = 1; w <= latestCompletedWeek; w++) {
+      const snap = seasonOf?.rosterSnapshotByWeek?.[w]?.[mgr];
+      (snap?.starters || []).forEach(id => {
+        const pts = snap.playersPoints?.[id];
+        const pos = playersDB?.[id]?.position;
+        if (!id || id === '0' || !pos || !Number.isFinite(pts)) return;
+        acc[pos] = (acc[pos] || 0) + pts;
+      });
+    }
+    return acc;
+  };
+  const gm = (g) => (g ? { margin: g.margin, week: g.week } : null);
+  if (target !== COMPARE_LEAGUE && target !== COMPARE_CONF) {
+    const tConf = afcManagers.includes(target) ? 'AFC' : nfcManagers.includes(target) ? 'NFC' : null;
+    if (!tConf) return null;
+    const r = buildSeasonReport({ ...base, manager: target, conf: tConf, weekStats: null, transactions: [], rosterIdMap: {} });
+    const weeks = {};
+    r.weeks.forEach(w => {
+      weeks[w.week] = {
+        score: w.score, leagueRank: w.leagueRank, maxScore: w.maxScore, effPct: effOf(w.score, w.maxScore),
+        projDelta: Number.isFinite(w.projected) ? w.score - w.projected : null, luck: w.lpEarned - w.lpExpected
+      };
+    });
+    return {
+      kind: 'manager', manager: target, conf: tConf, weeks,
+      ranks: r.ranks?.list || null, overallRanks: r.overallRanks?.list || null,
+      pf: r.row?.pf ?? null, moves: r.row?.moves ?? null, mean: r.mean, spread: r.spread,
+      allPlay: r.allPlay, winStreak: r.winStreak, closeRecord: r.closeRecord, closeMargin: r.closeMargin,
+      bestGame: r.bestGame ? { points: r.bestGame.best.points, week: r.bestGame.best.week, name: r.bestGame.name } : null,
+      bigWin: gm(r.bigWin), bigLoss: gm(r.bigLoss), closestWin: gm(r.closestWin), closestLoss: gm(r.closestLoss),
+      byPos: posTotals(target, tConf === 'AFC' ? afcSeason : nfcSeason),
+      players: {
+        top: r.topStarters.slice(0, 5), bench: r.topBench.slice(0, 3), busts: r.bustsVsProj.slice(0, 3), risers: r.risersVsProj.slice(0, 3)
+      },
+      draft: r.draftSummary, trades: r.trades, waiver: r.waiver,
+      dramaScore: (drama || []).find(d => d.manager === target && d.conf === tConf)?.score ?? null
+    };
+  }
+  const isConf = target === COMPARE_CONF;
+  const poolStandings = standings.filter(s => !isConf || s.conf === conf);
+  const weeks = {};
+  for (let w = 1; w <= latestCompletedWeek; w++) {
+    const rows = weekTeamResults(w, afcSeason, nfcSeason, schedule, afcManagers, nfcManagers);
+    const pool = isConf ? rows.filter(r => r.conf === conf) : rows;
+    if (!pool.length) continue;
+    const maxMap = computeMaxScoresByManager(afcData, nfcData, afcSeason, nfcSeason, w, playersDB) || {};
+    const deltas = [], maxes = [], effs = [];
+    pool.forEach(r => {
+      const seasonOf = r.conf === 'AFC' ? afcSeason : nfcSeason;
+      const confData = r.conf === 'AFC' ? afcData : nfcData;
+      const snap = seasonOf?.rosterSnapshotByWeek?.[w]?.[r.manager];
+      if (snap?.starters?.length && projectionsByWeek?.[w]) {
+        const field = scoringFieldFor(confData?.receptionPoints);
+        let sum = 0, counted = 0;
+        snap.starters.forEach(id => {
+          if (!id || id === '0') return;
+          const p = projectedPoints(projectionsByWeek[w], id, confData?.scoringSettings, field);
+          if (Number.isFinite(p)) { sum += p; counted += 1; }
+        });
+        if (counted) deltas.push(r.score - sum);
+      }
+      const mx = maxMap[r.manager];
+      if (Number.isFinite(mx)) {
+        const m = Math.max(mx, r.score);
+        maxes.push(m);
+        const e = effOf(r.score, m);
+        if (e != null) effs.push(e);
+      }
+    });
+    weeks[w] = { score: avgOfList(pool.map(r => r.score)), leagueRank: null, maxScore: avgOfList(maxes), effPct: avgOfList(effs), projDelta: avgOfList(deltas), luck: null };
+  }
+  const scoreList = Object.values(weeks).map(x => x.score);
+  // Averages over every team in the pool (a team with no trade or pickup row counts as zero).
+  const poolTeams = [...afcManagers.map(m => [m, 'AFC']), ...nfcManagers.map(m => [m, 'NFC'])].filter(([, c]) => !isConf || c === conf);
+  const rowsOf = (list) => poolTeams.map(([m, c]) => (list || []).find(t => t.manager === m && t.conf === c) || null);
+  const meanField = (list, f) => avgOfList(rowsOf(list).map(t => (t ? t[f] : 0)));
+  const posAcc = {};
+  poolTeams.forEach(([m, c]) => {
+    Object.entries(posTotals(m, c === 'AFC' ? afcSeason : nfcSeason)).forEach(([pos, v]) => { (posAcc[pos] || (posAcc[pos] = [])).push(v); });
+  });
+  const draftRows = (draft?.byTeam || []).filter(t => poolTeams.some(([m, c]) => m === t.manager && c === t.conf));
+  return {
+    kind: isConf ? 'conf' : 'league', manager: null, conf: isConf ? conf : null, weeks,
+    ranks: null, overallRanks: null,
+    pf: avgOfList(poolStandings.map(s => s.pf)), moves: avgOfList(poolStandings.map(s => s.moves || 0)),
+    mean: avgOfList(scoreList), spread: null, allPlay: null, winStreak: null, closeRecord: null, bestGame: null,
+    bigWin: null, bigLoss: null, closestWin: null, closestLoss: null,
+    byPos: Object.fromEntries(Object.entries(posAcc).map(([pos, v]) => [pos, v.reduce((a, b) => a + b, 0) / poolTeams.length])),
+    players: null,
+    draft: draftRows.length ? { net: avgOfList(draftRows.map(t => t.net)), rank: null, teams: draftRows.length } : null,
+    trades: fleece?.byTeam ? { trades: meanField(fleece.byTeam, 'trades'), won: meanField(fleece.byTeam, 'won'), lost: meanField(fleece.byTeam, 'lost'), net: meanField(fleece.byTeam, 'net') } : null,
+    waiver: waiver?.length ? { pickups: meanField(waiver, 'pickups'), net: meanField(waiver, 'net') } : null,
+    dramaScore: drama?.length ? meanField(drama, 'score') : null
   };
 }

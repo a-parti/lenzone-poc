@@ -81,11 +81,11 @@ export default function MyPlayerHighlights({
           <button
             type="button"
             onClick={() => onSelectGame?.({ home: busiest.game.home, away: busiest.game.away })}
-            className={`text-left bg-[var(--surface)]/60 backdrop-blur-md border border-[var(--border)]/80 rounded-xl p-4 hover:border-[var(--border2)] hover:scale-[1.01] transition-all duration-200 ${SWIPE_ITEM}`}
+            className={`text-left bg-[var(--surface)] border border-[var(--border)] rounded-xl p-3 sm:p-4 hover:border-[var(--border2)] transition-colors ${SWIPE_ITEM}`}
           >
             <div className="flex items-center gap-2 mb-2">
               <Users className="w-4 h-4 text-[var(--accent)]" />
-              <span className="tracking-wider text-[10px] uppercase font-semibold text-[var(--muted)]">Game With Most Players</span>
+              <span className="text-[11px] font-bold uppercase tracking-[0.18em] text-[var(--muted)]">Game With Most Players</span>
             </div>
             <p className="font-bold text-sm text-[var(--text)]">{busiest.game.away} @ {busiest.game.home}</p>
             <p className="text-xs font-mono text-[var(--accent)] mt-1">{busiest.count} of yours &middot; {kickoffLabel(busiest.game)}</p>

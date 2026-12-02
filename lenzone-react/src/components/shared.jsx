@@ -3,6 +3,7 @@ import { positionStyle } from '../lib/theme';
 import { nflTeamColor, readableTextOn, nflTeamLogoUrl } from '../lib/nflTeams';
 import { useTeamDepthChart } from '../context/TeamDepthChartContext';
 import { useNameDisplay } from '../context/NameDisplayContext';
+import { Segmented } from './ui';
 
 // Shared across every full-screen modal so Escape always closes whichever one is open, without
 // each modal component re-implementing its own key listener.
@@ -232,20 +233,7 @@ export function TeamPicker({ afcManagers, nfcManagers, value, onChange, prefix =
 
 export function ConfFilterToggle({ value, onChange }) {
   return (
-    <div className="inline-flex rounded-lg bg-[var(--bg)] p-1 border border-[var(--border)]/80" role="group" aria-label="Conference">
-      {[["ALL", "Both"], ["AFC", "AFC"], ["NFC", "NFC"]].map(([conf, label]) => (
-        <button
-          key={conf}
-          type="button"
-          onClick={() => onChange(conf)}
-          aria-pressed={value === conf}
-          className={`px-3.5 py-2 rounded-md text-xs font-bold transition-all duration-200 ${
-            value === conf ? "bg-[var(--accent)] text-[var(--accent-text)]" : "text-[var(--text2)] hover:text-[var(--text)]"
-          }`}
-        >
-          {label}
-        </button>
-      ))}
-    </div>
+    <Segmented ariaLabel="Conference" value={value} onChange={onChange}
+      options={[{ value: 'ALL', label: 'Both' }, { value: 'AFC', label: 'AFC' }, { value: 'NFC', label: 'NFC' }]} />
   );
 }

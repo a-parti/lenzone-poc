@@ -17,7 +17,7 @@ import { STANDINGS_PTS } from '../lib/terms';
 const TEAM_COL_CLASS = 'w-[120px] min-w-[120px] max-w-[120px] sm:w-[232px] sm:min-w-[232px] sm:max-w-[232px]';
 // Every week column is the same fixed width, so the AFC and NFC grids lay out identically and
 // open scrolled to exactly the same spot regardless of team-name lengths.
-const WEEK_COL_CLASS = 'w-[9rem] min-w-[9rem] max-w-[9rem]';
+const WEEK_COL_CLASS = 'w-[11.5rem] min-w-[11.5rem] max-w-[11.5rem]';
 const EXPORT_SERIF = "'Lora', Georgia, serif";
 const EXPORT_SANS = "'DM Sans', Arial, sans-serif";
 
@@ -387,12 +387,13 @@ export default function SeasonGridTab({ afcSeason, nfcSeason, crossSchedule, afc
   };
 
   return (
-    <div data-mode={exportTheme} data-scheme={exportScheme} className="space-y-3">
+    <div data-mode={exportTheme} data-scheme={exportScheme} className="space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-baseline gap-3 flex-wrap">
+        <div className="flex items-baseline gap-x-3 gap-y-0.5 flex-wrap">
           {conference && (
-            <h3 className={`font-display text-lg font-bold ${CONF_STYLES[conference].text}`}>{conference} Schedule</h3>
+            <h3 className={`font-display text-xl font-extrabold ${CONF_STYLES[conference].text}`}>{conference} Schedule</h3>
           )}
+          <span className="text-xs font-semibold text-[var(--muted)]">In-conference opponent on top, cross-conference below. Tap a cell for the matchup.</span>
         </div>
         <ExportControls
           theme={exportTheme}
@@ -413,7 +414,7 @@ export default function SeasonGridTab({ afcSeason, nfcSeason, crossSchedule, afc
           <thead>
             <tr>
               <th
-                className={`schedule-grid-header ${TEAM_COL_CLASS} sticky top-0 left-0 z-30 bg-[var(--surface)] border-b border-r border-[var(--border)]/80 px-2 sm:px-3 py-2 text-left tracking-wider uppercase font-semibold text-[var(--muted)] overflow-hidden`}
+                className={`schedule-grid-header ${TEAM_COL_CLASS} sticky top-0 left-0 z-30 bg-[var(--surface)] border-b border-r border-[var(--border)]/80 px-2 sm:px-3 py-2 text-left text-xs tracking-wider uppercase font-bold text-[var(--text2)] overflow-hidden`}
               >
                 {nameMode === 'managers' ? 'Manager' : 'Team'}
               </th>
@@ -425,14 +426,14 @@ export default function SeasonGridTab({ afcSeason, nfcSeason, crossSchedule, afc
                     key={w}
                     data-week={w}
                     onClick={() => toggleHighlight(w)}
-                    className={`schedule-grid-header schedule-week-header ${WEEK_COL_CLASS} ${isCurrent ? "is-current-week" : ""} sticky top-0 z-20 border-b px-2 py-2 font-bold whitespace-nowrap cursor-pointer select-none ${
+                    className={`schedule-grid-header schedule-week-header ${WEEK_COL_CLASS} ${isCurrent ? "is-current-week" : ""} sticky top-0 z-20 border-b px-2.5 py-2.5 text-[13px] font-bold whitespace-nowrap cursor-pointer select-none ${
                       isCurrent
                         ? "bg-[var(--accent)] text-[var(--accent-text)] border-[var(--accent)]"
                         : isHighlighted
                           ? "bg-[var(--surface)] text-[var(--coral)] border-[var(--border)]/80"
                           : "bg-[var(--surface)] text-[var(--muted)] border-[var(--border)]/80 hover:text-[var(--text)]"
                     }`}
-                    title={`Click to ${isHighlighted ? "clear" : "highlight"} Week ${w}`}
+                    title={`Tap to ${isHighlighted ? "clear" : "highlight"} Week ${w}`}
                   >
                     <div>Wk {w}{isCurrent ? " · This week" : ""}{isHighlighted ? " ●" : ""}</div>
                     {weekDateLabels[w] && <div className={`schedule-week-date text-[11px] font-semibold ${isCurrent ? '' : 'text-[var(--muted)]'}`}>{weekDateLabels[w]}</div>}
@@ -494,14 +495,14 @@ const RESULT_BADGE = {
 };
 // Half-cell tints for the split W/L background (see GridRow).
 const RESULT_TINT = {
-  W: 'color-mix(in srgb, var(--pos) 20%, transparent)',
-  L: 'color-mix(in srgb, var(--neg) 20%, transparent)',
+  W: 'color-mix(in srgb, var(--pos) 26%, transparent)',
+  L: 'color-mix(in srgb, var(--neg) 26%, transparent)',
   T: 'color-mix(in srgb, var(--muted) 14%, transparent)'
 };
 // One filled W/L/T square per game; an empty slot keeps the names aligned before results post.
 function ResultBadge({ result }) {
   return (
-    <span className={`w-4 h-4 shrink-0 grid place-items-center rounded text-[10px] font-black leading-none ${result ? RESULT_BADGE[result] : ''}`}>
+    <span className={`w-5 h-5 shrink-0 grid place-items-center rounded text-xs font-black leading-none ${result ? RESULT_BADGE[result] : ''}`}>
       {result || ''}
     </span>
   );
@@ -520,8 +521,8 @@ function GridRow({ manager, conf, season, oppSeason, weeks, crossSchedule, curre
         className={`schedule-grid-cell schedule-grid-manager-cell ${TEAM_COL_CLASS} sticky left-0 z-10 border-r border-b border-[var(--border)]/60 px-2 sm:px-3 py-1.5 overflow-hidden ${isMe ? "border-l-4 border-l-[var(--accent)]" : ""}`}
       >
         <div className="flex items-center gap-1 min-w-0">
-          {isMe && <span className="text-[10px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded bg-[var(--accent)] text-[var(--accent-text)] shrink-0">You</span>}
-          {showConfBadge && <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full shrink-0 ${CONF_STYLES[conf].badge}`}>{conf}</span>}
+          {isMe && <span className="text-[11px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded bg-[var(--accent)] text-[var(--accent-text)] shrink-0">You</span>}
+          {showConfBadge && <span className={`text-[11px] font-bold px-1.5 py-0.5 rounded-full shrink-0 ${CONF_STYLES[conf].badge}`}>{conf}</span>}
           <TeamName manager={manager} conf={conf} className="font-semibold min-w-0" />
         </div>
       </td>
@@ -544,19 +545,19 @@ function GridRow({ manager, conf, season, oppSeason, weeks, crossSchedule, curre
         return (
           <td
             key={w}
-            className={`schedule-grid-cell ${WEEK_COL_CLASS} border-b border-[var(--border)]/40 px-2 py-1.5 text-left cursor-pointer hover:bg-[var(--surface2)]/60 ${bgClass}`}
+            className={`schedule-grid-cell ${WEEK_COL_CLASS} border-b border-[var(--border)]/40 px-2.5 py-2 text-left cursor-pointer hover:bg-[var(--surface2)]/60 ${bgClass}`}
             style={resultStyle}
             onClick={() => openPreview(manager, conf, w)}
             title={`${displayName(manager, conf)} -- Week ${w}${intraResult || interResult ? ` · in-conference ${intraResult || '–'}, cross-conference ${interResult || '–'}` : ''}`}
           >
-            <div className="max-w-full font-semibold flex items-center gap-1.5 text-[13px] sm:text-sm">
+            <div className="max-w-full font-bold text-[var(--text)] flex items-center gap-2 text-sm">
               <ResultBadge result={intraResult} />
-              <span className="w-4 shrink-0 grid place-items-center"><TeamMiniLogo manager={intraOpponent} size={16} /></span>
+              <span className="w-5 shrink-0 grid place-items-center"><TeamMiniLogo manager={intraOpponent} size={20} /></span>
               <span className="truncate min-w-0">{displayName(intraOpponent, conf)}</span>
             </div>
-            <div className="max-w-full mt-0.5 text-[var(--text2)] flex items-center gap-1.5 text-xs sm:text-[13px]">
+            <div className="max-w-full mt-1 font-semibold text-[var(--text2)] flex items-center gap-2 text-[13px]">
               <ResultBadge result={interResult} />
-              <span className="w-4 shrink-0 grid place-items-center"><TeamMiniLogo manager={interOpponent} size={14} /></span>
+              <span className="w-5 shrink-0 grid place-items-center"><TeamMiniLogo manager={interOpponent} size={18} /></span>
               <span className="truncate min-w-0">{displayName(interOpponent, interConf)}</span>
             </div>
           </td>

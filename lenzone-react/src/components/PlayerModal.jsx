@@ -12,9 +12,9 @@ import { nextModalZ } from '../lib/modalStack';
 
 function ConferenceHistory({ label, badgeClass, owner, history }) {
   return (
-    <div className="bg-[var(--bg)]/60 border border-[var(--border)]/60 rounded-lg p-3 text-left">
+    <div className="bg-[var(--surface2)]/40 rounded-lg p-3 text-left">
       <div className="flex items-center gap-2 mb-1.5">
-        <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${badgeClass}`}>{label}</span>
+        <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${badgeClass}`}>{label}</span>
         {owner ? <TeamName manager={owner} conf={label} className="text-sm font-semibold truncate" /> : <span className="text-sm font-semibold text-[var(--text)] truncate">Unrostered</span>}
       </div>
       {history && history.length > 0 ? (
@@ -37,10 +37,10 @@ function WeeklyScoringTable({ afcOwner, nfcOwner, afcSeason, nfcSeason, confData
   const fallbackField = scoringFieldFor(confData?.receptionPoints || 0);
   const weeks = Array.from({ length: seasonWeeks }, (_, i) => i + 1);
   return (
-    <div className="bg-[var(--bg)]/60 border border-[var(--border)]/60 rounded-lg p-3 text-left">
-      <div className="max-h-40 overflow-y-auto scroll-thin">
+    <div className="bg-[var(--surface2)]/40 rounded-lg p-3 text-left">
+      <div className="max-h-48 overflow-y-auto scroll-thin">
         <table className="w-full text-xs">
-          <thead className="text-[10px] uppercase tracking-wider text-[var(--muted)]">
+          <thead className="text-[11px] uppercase tracking-wider text-[var(--muted)]">
             <tr>
               <th className="text-left font-semibold pb-1">Week</th>
               <th className="text-left font-semibold pb-1">Opp</th>
@@ -100,60 +100,64 @@ export default function PlayerModal({
     : `https://sleepercdn.com/content/nfl/players/${playerId}.jpg`;
 
   return (
-    <div className="fixed inset-0 bg-[var(--bg)]/80 backdrop-blur-sm flex items-center justify-center p-4" style={{ zIndex: z }} onClick={closePlayer}>
+    <div className="fixed inset-0 bg-[var(--bg)]/80 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4" style={{ zIndex: z }} onClick={closePlayer}>
       <div
-        className="bg-[var(--surface)]/95 border border-[var(--border)]/80 rounded-xl p-6 w-full max-w-md max-h-[90vh] overflow-y-auto scroll-thin shadow-2xl relative"
+        className="bg-[var(--surface)] border border-[var(--border)] rounded-t-xl sm:rounded-xl w-full sm:max-w-md max-h-[90vh] flex flex-col overflow-hidden shadow-2xl"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
         aria-label={name}
       >
-        <button onClick={closePlayer} aria-label="Close" className="absolute top-3 right-3 text-[var(--muted)] hover:text-[var(--text)]">
-          <X className="w-4 h-4" />
-        </button>
-
-        <div className="flex flex-col items-center text-center">
+        <div className="flex items-center gap-3 border-b border-[var(--border)] px-3 py-2 sm:px-4 shrink-0">
           <Zoomable
             src={bigPhotoUrl}
             alt={name}
-            className={`w-40 h-40 object-cover bg-[var(--surface2)] mb-4 ${isDefense ? "rounded-xl object-contain p-4" : "rounded-full"}`}
+            className={`w-12 h-12 shrink-0 bg-[var(--surface2)] ${isDefense ? "rounded-lg object-contain p-1" : "rounded-full object-cover"}`}
             onError={(e) => { e.target.style.display = 'none'; }}
           />
-          <h2 className="text-xl font-bold text-[var(--text)]">{name}</h2>
-
-          <div className="flex items-center gap-2 mt-2 mb-3">
-            <PositionBadge position={position} />
-            {team && <NflTeamTag team={team} number={number} />}
-            {depthChart && (
-              <span className="text-[10px] font-mono text-[var(--muted)] bg-[var(--surface2)]/60 px-1.5 py-0.5 rounded">{depthChart}</span>
-            )}
-            <InjuryBadge status={injuryStatus} />
+          <div className="min-w-0 flex-1">
+            <h2 className="font-display text-lg font-bold leading-tight text-[var(--text)] truncate">{name}</h2>
+            <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+              <PositionBadge position={position} />
+              {team && <NflTeamTag team={team} number={number} />}
+              {depthChart && (
+                <span className="text-[11px] font-mono text-[var(--muted)] bg-[var(--surface2)] px-1.5 py-0.5 rounded">{depthChart}</span>
+              )}
+              <InjuryBadge status={injuryStatus} />
+            </div>
           </div>
-          {team && <GameBadge nflTeam={team} week={selectedWeek} byTeamWeek={byTeamWeek} />}
+          <button onClick={closePlayer} aria-label="Close" className="grid h-10 w-10 shrink-0 place-items-center rounded-lg text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--surface2)]">
+            <X className="w-5 h-5" />
+          </button>
+        </div>
 
+        <div className="overflow-y-auto scroll-thin p-3 sm:p-4 space-y-3 text-left">
           {team && (
-            <button
-              type="button"
-              onClick={() => openTeamDepthChart(team)}
-              title={`View ${team} depth chart`}
-              className="group flex items-center gap-2 bg-[var(--bg)]/60 hover:bg-[var(--surface2)]/80 border border-[var(--border)]/60 rounded-lg px-3 py-2 mb-4 transition-colors duration-150"
-            >
-              <img src={nflTeamLogoUrl(team)} alt={team} className="w-6 h-6 object-contain" onError={(e) => { e.target.style.display = 'none'; }} />
-              <span className="text-sm font-semibold text-[var(--text)] group-hover:text-[var(--accent)] group-hover:underline">{nflTeamName(team)}</span>
-            </button>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <GameBadge nflTeam={team} week={selectedWeek} byTeamWeek={byTeamWeek} />
+              <button
+                type="button"
+                onClick={() => openTeamDepthChart(team)}
+                title={`View ${team} depth chart`}
+                className="group flex min-h-10 items-center gap-2 rounded-lg px-2 hover:bg-[var(--surface2)]"
+              >
+                <img src={nflTeamLogoUrl(team)} alt={team} className="w-6 h-6 object-contain" onError={(e) => { e.target.style.display = 'none'; }} />
+                <span className="text-sm font-semibold text-[var(--text)] group-hover:text-[var(--accent)]">{nflTeamName(team)} depth chart &rsaquo;</span>
+              </button>
+            </div>
           )}
 
           {(afcOwners || nfcOwners) && (
-            <div className="w-full space-y-2 mb-4">
-              <p className="tracking-wider text-[10px] uppercase font-semibold text-[var(--muted)] text-left">LENZONE History</p>
+            <div className="space-y-1.5">
+              <p className="tracking-wider text-[11px] uppercase font-semibold text-[var(--muted)]">LENZONE history</p>
               <ConferenceHistory label="AFC" badgeClass={CONF_STYLES.AFC.badge} owner={afcOwner} history={afcHistory?.[playerId]} />
               <ConferenceHistory label="NFC" badgeClass={CONF_STYLES.NFC.badge} owner={nfcOwner} history={nfcHistory?.[playerId]} />
             </div>
           )}
 
           {(afcOwner || nfcOwner) && (
-            <div className="w-full space-y-2">
-              <p className="tracking-wider text-[10px] uppercase font-semibold text-[var(--muted)] text-left">Weekly Scoring</p>
+            <div className="space-y-1.5">
+              <p className="tracking-wider text-[11px] uppercase font-semibold text-[var(--muted)]">Weekly scoring</p>
               <WeeklyScoringTable
                 afcOwner={afcOwner} nfcOwner={nfcOwner} afcSeason={afcSeason} nfcSeason={nfcSeason}
                 confData={afcData || nfcData} weekProjectionsByWeek={weekProjectionsByWeek} seasonWeeks={seasonWeeks} playerId={playerId}

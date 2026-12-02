@@ -14,14 +14,15 @@ const SEASONS = [
   { id: 'harvest', from: [11, 3], to: [11, 8] },
   { id: 'salute', from: [11, 9], to: [11, 15] }, // Veterans Day, Nov 11
   { id: 'thanksgiving', from: [11, 16], to: [11, 29] }, // covers the 4th Thursday of November
-  { id: 'frost', from: [11, 30], to: [12, 6] },
-  { id: 'snowgame', from: [12, 7], to: [12, 13] },
-  { id: 'holiday', from: [12, 14], to: [12, 27] },
+  { id: 'frost', from: [11, 30], to: [12, 6] }, // marine layer over the Solana Beach bluffs
+  { id: 'snowgame', from: [12, 7], to: [12, 13] }, // a snow day at the beach
+  { id: 'sdpalms', from: [12, 14], to: [12, 20] }, // sunny San Diego Christmas: lit palms, Santa-hat sea lion
+  { id: 'sdparade', from: [12, 21], to: [12, 27] }, // harbor parade of lights
   { id: 'newyear', from: [12, 28], to: [1, 4] } // wraps into January
 ];
 
 function currentSeason(now = new Date()) {
-  // ?season=frost previews a season's look on any date; ?season=none shows the coastal look.
+  // ?season=sdpalms previews a season's look on any date; ?season=none shows the coastal look.
   try {
     const preview = new URLSearchParams(window.location.search).get('season');
     if (preview === 'none') return null;

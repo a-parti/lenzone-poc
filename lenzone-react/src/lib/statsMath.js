@@ -587,6 +587,11 @@ export function buildConferenceList(managers, confData, crossRecordByManager, po
     const pa = pointsAgainstByManager[mgr] || 0;
     const totalPa = pa + (crossPointsAgainstByManager ? (crossPointsAgainstByManager[mgr] || 0) : 0);
     const paGames = crossPointsAgainstByManager ? (intraGames + interGames) : intraGames;
+    // PA weighted like the scoring: an in-conference game is worth 2 LP and a cross-conference game 1,
+    // so each week's opponent score counts 2/3 from the in-conference opponent and 1/3 from the
+    // cross-conference one. Summed over the weeks, it sits on the same footing as PF (one score a week).
+    const crossPa = crossPointsAgainstByManager ? (crossPointsAgainstByManager[mgr] || 0) : null;
+    const paWeighted = crossPa != null ? (2 * pa + crossPa) / 3 : pa;
     return {
       manager: mgr,
       inConfRecord: formatRecord(inConf.wins, inConf.losses, inConf.ties),
@@ -599,6 +604,8 @@ export function buildConferenceList(managers, confData, crossRecordByManager, po
       pa,
       pfAvg: intraGames > 0 ? inConf.pf / intraGames : 0,
       paAvg: paGames > 0 ? totalPa / paGames : 0,
+      paWeighted,
+      paWeightedAvg: intraGames > 0 ? paWeighted / intraGames : 0,
       faab: r ? `$${r.faabLeft}` : "$100"
     };
   });

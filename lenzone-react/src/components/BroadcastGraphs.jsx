@@ -10,7 +10,7 @@ function Section({ title, note, children }) {
   return (
     <section className="space-y-4">
       <div>
-        <h3 className="text-sm font-extrabold uppercase tracking-wider text-[var(--text)]">{title}</h3>
+        <h3 style={{ fontFamily: 'var(--font-body)' }} className="text-sm font-extrabold uppercase tracking-wider text-[var(--text)]">{title}</h3>
         {note && <p className="text-xs text-[var(--muted)]">{note}</p>}
       </div>
       {children}

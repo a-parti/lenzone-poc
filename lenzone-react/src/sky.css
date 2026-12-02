@@ -1,0 +1,234 @@
+/* Live sky (SkyLayer.jsx). A fixed, click-through layer inside .sand-bg: it sits above the page
+   background and below the cards and the bottom scenery. Motion is transform/opacity only and is
+   switched off for prefers-reduced-motion and while the tab is hidden. Colors are tuned per light
+   or dark mode so text drawn straight on the page background keeps its contrast. */
+
+.sky-layer {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  contain: layout paint style;
+
+  /* light mode defaults */
+  --cloud-rgb: 255, 255, 255;
+  --cloud-edge: 255, 255, 255;
+  --cloud-k: 0.6;
+  --deck-rgb: 150, 160, 174;
+  --deck-k: 0.5;
+  --fog-rgb: 238, 241, 245;
+  --fog-k: 0.45;
+  --rain-rgb: 55, 80, 115;
+  --rain-k: 0.55;
+  --tint-k: 0.55;
+  --sun-rgb: 255, 236, 190;
+  --sun-core-k: 0.9;
+  --t1: transparent;
+  --t2: transparent;
+  --cs: rgba(var(--cloud-rgb), 0.9) 0%, rgba(var(--cloud-rgb), 0.55) 52%, rgba(var(--cloud-edge), 0.24) 76%, rgba(var(--cloud-rgb), 0) 100%;
+}
+html[data-mode="dark"] .sky-layer {
+  --cloud-rgb: 176, 190, 214;
+  --cloud-k: 0.2;
+  --deck-rgb: 112, 124, 146;
+  --deck-k: 0.3;
+  --fog-rgb: 150, 162, 180;
+  --fog-k: 0.2;
+  --rain-rgb: 190, 210, 236;
+  --rain-k: 0.32;
+  --tint-k: 1;
+  --sun-core-k: 0.6;
+}
+/* A night scene under light mode: darker, bluer clouds. */
+html:not([data-mode="dark"]) .sky-layer.sky-night { --cloud-rgb: 120, 130, 160; --cloud-k: 0.3; --cloud-edge: 120, 130, 160; }
+html[data-mode="dark"] .sky-layer.sky-night { --cloud-rgb: 100, 112, 146; --cloud-k: 0.24; }
+
+/* Sunrise and sunset light on the cloud edges. */
+.sky-dawn { --cloud-edge: 255, 150, 120; --sun-rgb: 255, 185, 150; --t1: rgba(150, 140, 210, 0.2); --t2: rgba(255, 170, 130, 0.24); }
+.sky-golden { --cloud-edge: 255, 165, 80; --sun-rgb: 255, 172, 92; --t1: rgba(255, 205, 130, 0.12); --t2: rgba(255, 150, 70, 0.22); }
+.sky-dusk { --cloud-edge: 235, 100, 150; --sun-rgb: 255, 130, 100; --t1: rgba(80, 64, 150, 0.26); --t2: rgba(240, 110, 140, 0.2); }
+.sky-day { --t1: rgba(110, 170, 235, 0.16); --t2: rgba(180, 215, 245, 0.06); }
+.sky-night { --cloud-edge: 70, 80, 120; --t1: rgba(14, 24, 70, 0.34); --t2: rgba(30, 40, 92, 0.1); }
+
+.sky-layer i, .sky-layer svg { display: block; }
+.sky-layer > * { position: absolute; }
+
+.sky-tint { inset: 0; background: linear-gradient(to bottom, var(--t1), var(--t2)); opacity: var(--tint-k); }
+
+/* ---- stars ------------------------------------------------------------------------------ */
+.sky-stars { inset: 0 0 40% 0; opacity: var(--star-o, 1); -webkit-mask-image: linear-gradient(to bottom, #000 0%, transparent 100%); mask-image: linear-gradient(to bottom, #000 0%, transparent 100%); }
+.sky-stars i { position: absolute; inset: 0; }
+.sky-stars-a {
+  background-image: radial-gradient(circle, rgba(255, 255, 255, 0.9) 0 0.8px, transparent 1.3px), radial-gradient(circle, rgba(255, 220, 235, 0.7) 0 0.7px, transparent 1.2px);
+  background-size: 173px 151px, 97px 113px; background-position: 0 0, 31px 67px;
+  animation: lz-twinkle 5s ease-in-out infinite alternate;
+}
+.sky-stars-b {
+  background-image: radial-gradient(circle, rgba(190, 235, 255, 0.85) 0 1px, transparent 1.6px);
+  background-size: 251px 229px; background-position: 83px 41px;
+  animation: lz-twinkle 7.5s ease-in-out -3s infinite alternate;
+}
+@keyframes lz-twinkle { from { opacity: 0.45; } to { opacity: 1; } }
+
+/* ---- sun and moon ----------------------------------------------------------------------- */
+.sky-sun, .sky-moon { width: 0; height: 0; transition: top 60s linear, left 60s linear; }
+.sky-sun i, .sky-moon i { position: absolute; border-radius: 50%; }
+.sky-sun-glow { width: 360px; height: 360px; left: -180px; top: -180px; background: radial-gradient(circle, rgba(var(--sun-rgb), 0.5) 0, rgba(var(--sun-rgb), 0.17) 30%, transparent 70%); animation: lz-pulse 16s ease-in-out infinite alternate; }
+.sky-sun-core { width: 54px; height: 54px; left: -27px; top: -27px; background: rgba(var(--sun-rgb), var(--sun-core-k)); box-shadow: 0 0 22px 6px rgba(var(--sun-rgb), 0.45); }
+.sky-moon-glow { width: 260px; height: 260px; left: -130px; top: -130px; background: radial-gradient(circle, rgba(255, 232, 180, 0.24) 0, rgba(255, 220, 160, 0.07) 40%, transparent 70%); animation: lz-pulse 18s ease-in-out infinite alternate; }
+.sky-moon-disc { position: absolute; left: -28px; top: -28px; filter: drop-shadow(0 0 8px rgba(255, 238, 200, 0.5)); }
+@keyframes lz-pulse { from { transform: scale(1); opacity: 0.85; } to { transform: scale(1.07); opacity: 1; } }
+.sky-layer.is-dim .sky-sun, .sky-layer.is-dim .sky-moon { opacity: 0.4; }
+.sky-layer[data-rain="3"] .sky-sun, .sky-layer[data-rain="4"] .sky-sun,
+.sky-layer[data-rain="3"] .sky-moon, .sky-layer[data-rain="4"] .sky-moon,
+.sky-layer[data-fog="1"] .sky-sun, .sky-layer[data-fog="1"] .sky-moon { opacity: 0.18; }
+
+/* ---- clouds ----------------------------------------------------------------------------- */
+.sky-cloud {
+  left: 0;
+  aspect-ratio: 5 / 2;
+  opacity: calc(var(--o, 1) * var(--cloud-k));
+  transform: translate3d(var(--x, 0vw), 0, 0);
+  animation: lz-drift var(--dur, 240s) linear var(--delay, 0s) infinite;
+  will-change: transform;
+}
+@keyframes lz-drift { from { transform: translate3d(-55vw, 0, 0); } to { transform: translate3d(112vw, 0, 0); } }
+/* Flat-bottomed fair-weather cumulus, a wide thin stratus and a small round puff. */
+.sky-cloud-cumulus {
+  background:
+    radial-gradient(ellipse 22% 38% at 28% 62%, var(--cs)),
+    radial-gradient(ellipse 26% 52% at 50% 46%, var(--cs)),
+    radial-gradient(ellipse 22% 38% at 73% 60%, var(--cs)),
+    radial-gradient(ellipse 46% 24% at 50% 74%, var(--cs));
+}
+.sky-cloud-stratus {
+  aspect-ratio: 8 / 1;
+  background:
+    radial-gradient(ellipse 36% 46% at 30% 50%, var(--cs)),
+    radial-gradient(ellipse 40% 40% at 68% 55%, var(--cs)),
+    radial-gradient(ellipse 50% 28% at 50% 50%, var(--cs));
+}
+.sky-cloud-puff {
+  aspect-ratio: 2 / 1;
+  background:
+    radial-gradient(ellipse 30% 55% at 35% 60%, var(--cs)),
+    radial-gradient(ellipse 32% 70% at 62% 50%, var(--cs));
+}
+/* Overcast and marine-layer decks: a grey ceiling with slowly sliding mottling. */
+.sky-deck { inset: 0; }
+.sky-deck i { position: absolute; top: 0; left: 0; width: 200%; height: 100%; will-change: transform; }
+.sky-deck i:first-child {
+  background:
+    radial-gradient(ellipse 22% 30% at 20% 22%, rgba(var(--deck-rgb), 0.7), transparent 100%) 0 0 / 50% 100% repeat-x,
+    radial-gradient(ellipse 26% 26% at 70% 40%, rgba(var(--deck-rgb), 0.6), transparent 100%) 0 0 / 50% 100% repeat-x,
+    linear-gradient(to bottom, rgba(var(--deck-rgb), 0.55), rgba(var(--deck-rgb), 0.28) 70%, transparent 100%);
+  opacity: var(--deck-k);
+  animation: lz-roll 260s linear infinite;
+}
+.sky-deck i:last-child {
+  background: radial-gradient(ellipse 30% 24% at 45% 30%, rgba(var(--deck-rgb), 0.6), transparent 100%) 0 0 / 50% 100% repeat-x;
+  opacity: calc(var(--deck-k) * 0.7);
+  animation: lz-roll 170s linear infinite;
+}
+.sky-deck.is-marine i:first-child {
+  background:
+    radial-gradient(ellipse 24% 26% at 30% 55%, rgba(var(--deck-rgb), 0.7), transparent 100%) 0 0 / 50% 100% repeat-x,
+    linear-gradient(to bottom, transparent 8%, rgba(var(--deck-rgb), 0.5) 40%, rgba(var(--deck-rgb), 0.45) 70%, transparent 100%);
+}
+@keyframes lz-roll { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(-50%, 0, 0); } }
+
+/* High thin cirrus streaks. */
+.sky-cirrus i {
+  position: absolute; left: 0; width: 62vw; height: 9vw; rotate: -6deg;
+  background:
+    radial-gradient(ellipse 46% 5% at 50% 30%, rgba(var(--cloud-rgb), 0.8), transparent 100%),
+    radial-gradient(ellipse 38% 4% at 40% 55%, rgba(var(--cloud-rgb), 0.65), transparent 100%),
+    radial-gradient(ellipse 30% 3% at 62% 74%, rgba(var(--cloud-edge), 0.55), transparent 100%);
+  opacity: calc(var(--cloud-k) * 0.9);
+  animation: lz-drift 640s linear infinite; will-change: transform;
+}
+.sky-cirrus i:nth-child(1) { top: 5%; animation-delay: -120s; }
+.sky-cirrus i:nth-child(2) { top: 14%; animation-delay: -330s; width: 50vw; }
+.sky-cirrus i:nth-child(3) { top: 23%; animation-delay: -520s; width: 70vw; }
+
+/* Wind-blown wisps for a breezy clear day. */
+.sky-wisps i {
+  position: absolute; left: 0; width: 38vw; height: 2.4vw; min-height: 10px;
+  background: radial-gradient(ellipse 50% 40% at 50% 50%, rgba(var(--cloud-rgb), 0.8), transparent 100%);
+  opacity: var(--cloud-k); animation: lz-drift var(--dur, 40s) linear infinite; will-change: transform;
+}
+.sky-wisps i:nth-child(1) { top: 12%; animation-delay: -4s; }
+.sky-wisps i:nth-child(2) { top: 24%; animation-delay: -15s; width: 28vw; }
+.sky-wisps i:nth-child(3) { top: 35%; animation-delay: -27s; width: 46vw; }
+
+/* ---- fog and marine layer --------------------------------------------------------------- */
+.sky-fog { inset: 20% 0 0 0; }
+.sky-fog i {
+  position: absolute; left: 0; width: 200%; will-change: transform; opacity: var(--fog-k);
+  background:
+    radial-gradient(ellipse 36% 44% at 25% 60%, rgba(var(--fog-rgb), 0.85), transparent 100%) 0 0 / 50% 100% repeat-x,
+    radial-gradient(ellipse 32% 38% at 75% 40%, rgba(var(--fog-rgb), 0.7), transparent 100%) 0 0 / 50% 100% repeat-x;
+}
+.sky-fog i:first-child { top: 0; height: 80%; animation: lz-roll 150s linear infinite; }
+.sky-fog i:last-child { top: 25%; height: 70%; animation: lz-roll 95s linear -40s infinite; opacity: calc(var(--fog-k) * 0.8); }
+.sky-layer[data-marine="1"] .sky-fog { opacity: 0.7; }
+
+/* ---- haze ------------------------------------------------------------------------------- */
+.sky-haze { inset: 0; background: linear-gradient(to bottom, rgba(236, 200, 150, 0.1), rgba(236, 196, 140, 0.2) 70%, transparent); opacity: var(--tint-k); }
+html[data-mode="dark"] .sky-haze { opacity: 0.8; }
+
+/* ---- rain ------------------------------------------------------------------------------- */
+.sky-rain { inset: 0; --rain-o: 0.4; --fall: 1.6s; --tile-w: 200px; --tile-h: 240px; }
+.sky-rain i {
+  position: absolute; left: 0; right: 0;
+  top: calc(var(--th) * -1); height: calc(100% + var(--th));
+  --th: var(--tile-h);
+  background: rgb(var(--rain-rgb));
+  opacity: calc(var(--rain-o) * var(--rain-k) * 1.6);
+  -webkit-mask-image: var(--streaks); mask-image: var(--streaks);
+  -webkit-mask-size: var(--tile-w) var(--tile-h); mask-size: var(--tile-w) var(--tile-h);
+  animation: lz-fall var(--fall) linear infinite; will-change: transform;
+  --streaks: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='200' height='240'><path d='M20 10l-4 24M70 90l-4 24M120 40l-4 24M170 150l-4 24M45 170l-4 24M95 205l-4 24M150 100l-4 24M10 120l-4 24' stroke='black' stroke-width='1.2' stroke-linecap='round' fill='none'/></svg>");
+}
+.sky-rain i.sky-rain-l2 { --th: 180px; -webkit-mask-size: 150px 180px; mask-size: 150px 180px; --fall: calc(var(--fall-base) * 0.78); opacity: calc(var(--rain-o) * var(--rain-k) * 1.1); }
+.sky-rain i.sky-rain-l3 { --th: 310px; -webkit-mask-size: 260px 310px; mask-size: 260px 310px; --fall: calc(var(--fall-base) * 0.62); opacity: calc(var(--rain-o) * var(--rain-k) * 1.3); }
+@keyframes lz-fall { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(0, var(--th), 0); } }
+/* Drizzle is a fine, slow, sparse mist of short strokes; heavier rain is faster and denser. */
+.sky-rain-1 { --fall-base: 2.6s; --rain-o: 0.35; }
+.sky-rain-1 i { --fall: 2.6s; --tile-w: 120px; --tile-h: 144px; --th: 144px; }
+.sky-rain-2 { --fall-base: 1.7s; --rain-o: 0.4; }
+.sky-rain-3 { --fall-base: 1.1s; --rain-o: 0.5; }
+.sky-rain-4 { --fall-base: 0.75s; --rain-o: 0.62; }
+.sky-rain-2 i.sky-rain-l1 { --fall: 1.7s; }
+.sky-rain-3 i.sky-rain-l1 { --fall: 1.1s; }
+.sky-rain-4 i.sky-rain-l1 { --fall: 0.75s; }
+
+/* ---- lightning (soft, low-contrast, a few seconds apart at most) ------------------------- */
+.sky-flash { inset: 0; background: rgb(214, 224, 255); opacity: 0; animation: lz-flash 17s linear infinite; }
+@keyframes lz-flash { 0%, 91% { opacity: 0; } 92% { opacity: 0.14; } 93.5% { opacity: 0.02; } 95% { opacity: 0.1; } 100% { opacity: 0; } }
+
+/* ---- scenery follows the sky, not just the light/dark toggle ------------------------------ */
+/* Seasonal scenes: pick the -day or -night art by the sky. */
+html[data-sky][data-sky-scene="night"][data-season] .sand-bg::after { height: min(40vh, 380px); background-image: var(--scene-night); opacity: 1; }
+html[data-sky][data-sky-scene="day"][data-season] .sand-bg::after { height: min(34vh, 320px); background-image: var(--scene-day); opacity: 0.85; }
+/* Coastal (no season): Mission Beach by day, the downtown skyline by night. */
+html[data-sky][data-sky-scene="night"]:not([data-season]) .sand-bg::after { height: min(44vh, 400px); background: url("/skyline-sd.svg") center bottom / cover no-repeat; opacity: 0.9; }
+html[data-sky][data-sky-scene="day"]:not([data-season]) .sand-bg::after { height: min(34vh, 320px); background: url("/beach-sd.svg") center bottom / cover no-repeat; opacity: 0.85; }
+/* The page's own sun/moon/star sprinkles would disagree with the live sky; the sky layer draws them. */
+html[data-sky][data-season]:not([data-season="snowgame"]) .sand-bg::before { display: none; }
+html[data-sky]:not([data-season]) .sand-bg::before { display: none; }
+html[data-sky][data-sky-scene="day"]:not([data-season]):not([data-mode="dark"]) .sand-bg::before { display: block; }
+
+/* ---- phones, paused tabs, reduced motion -------------------------------------------------- */
+@media (max-width: 640px) {
+  .sky-sun-glow { width: 260px; height: 260px; left: -130px; top: -130px; }
+  .sky-cloud:nth-child(n+5) { display: none; }
+  .sky-rain i.sky-rain-l3 { display: none; }
+  .sky-fog i:last-child { display: none; }
+}
+html[data-sky-paused] .sky-layer, html[data-sky-paused] .sky-layer * { animation-play-state: paused !important; }
+@media (prefers-reduced-motion: reduce) {
+  .sky-layer, .sky-layer * { animation: none !important; transition: none !important; will-change: auto !important; }
+  .sky-rain i { transform: none; }
+}

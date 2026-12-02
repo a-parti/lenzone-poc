@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { STANDINGS_PTS } from '../lib/terms';
+import Abbr from './Abbr';
 import { ChevronDown } from 'lucide-react';
 import { CONF_STYLES, SCORE_COLOR, scoreState } from '../lib/theme';
 import { projectedPoints } from '../lib/players';
@@ -64,12 +64,12 @@ function RosterCompareRow({ label, myId, oppId, myPts, oppPts, myProj, oppProj, 
     // see the rest, the same way the standings/grid tables already do.
     <div className="grid grid-cols-2 gap-4 text-xs py-1.5">
       <div
-        className={`${ROSTER_ROW_FLEX} min-w-0 rounded ${onSelectGame && my ? "cursor-pointer" : ""} ${myHighlighted ? "bg-[var(--coral)]/15 ring-2 ring-[var(--coral)]/60" : ""}`}
+        className={`${ROSTER_ROW_FLEX} min-w-0 rounded ${onSelectGame && my ? "cursor-pointer" : ""} ${myHighlighted ? "bg-[var(--coral)]/15" : ""}`}
         onClick={my ? handleRowClick(my.team) : undefined}
       >
         {my ? (
           <>
-            <PlayerAvatar playerId={myId} position={my.position} className="w-7 h-7 sm:w-10 sm:h-10 shrink-0" />
+            <PlayerAvatar playerId={myId} position={my.position} className="w-7 h-7 sm:w-8 sm:h-8 shrink-0" />
             <div className="w-9 shrink-0 flex justify-center"><PositionBadge position={my.position} /></div>
             <div className={`flex flex-col ${ROSTER_NAME_WIDTH}`}>
               <div className="flex items-center gap-1 min-w-0">
@@ -84,7 +84,7 @@ function RosterCompareRow({ label, myId, oppId, myPts, oppPts, myProj, oppProj, 
                 <span className={`font-bold text-base ${myIsActual ? myColor : "text-[var(--muted)]"}`}>
                   {myIsActual ? myActualVal.toFixed(2) : "--"}
                 </span>
-                {myProj != null && <span className="text-[10px] text-[var(--proj)]">{myProj.toFixed(2)}</span>}
+                {myProj != null && <span className="text-[11px] text-[var(--proj)]">{myProj.toFixed(2)}</span>}
               </span>
             )}
           </>
@@ -94,12 +94,12 @@ function RosterCompareRow({ label, myId, oppId, myPts, oppPts, myProj, oppProj, 
           outer edge, score sits closest to the VS divider -- both teams' scores converge toward
           the middle, matching the header's own left/right layout above. */}
       <div
-        className={`${ROSTER_ROW_FLEX} flex-row-reverse min-w-0 rounded ${onSelectGame && opp ? "cursor-pointer" : ""} ${oppHighlighted ? "bg-[var(--coral)]/15 ring-2 ring-[var(--coral)]/60" : ""}`}
+        className={`${ROSTER_ROW_FLEX} flex-row-reverse min-w-0 rounded ${onSelectGame && opp ? "cursor-pointer" : ""} ${oppHighlighted ? "bg-[var(--coral)]/15" : ""}`}
         onClick={opp ? handleRowClick(opp.team) : undefined}
       >
         {opp ? (
           <>
-            <PlayerAvatar playerId={oppId} position={opp.position} className="w-7 h-7 sm:w-10 sm:h-10 shrink-0" />
+            <PlayerAvatar playerId={oppId} position={opp.position} className="w-7 h-7 sm:w-8 sm:h-8 shrink-0" />
             <div className="w-9 shrink-0 flex justify-center"><PositionBadge position={opp.position} /></div>
             <div className={`flex flex-col items-end text-right ${ROSTER_NAME_WIDTH}`}>
               <div className="flex items-center gap-1 min-w-0">
@@ -114,7 +114,7 @@ function RosterCompareRow({ label, myId, oppId, myPts, oppPts, myProj, oppProj, 
                 <span className={`font-bold text-base ${oppIsActual ? oppColor : "text-[var(--muted)]"}`}>
                   {oppIsActual ? oppActualVal.toFixed(2) : "--"}
                 </span>
-                {oppProj != null && <span className="text-[10px] text-[var(--proj)]">{oppProj.toFixed(2)}</span>}
+                {oppProj != null && <span className="text-[11px] text-[var(--proj)]">{oppProj.toFixed(2)}</span>}
               </span>
             )}
           </>
@@ -133,7 +133,7 @@ function RosterSubSection({ title, rows, rowProps }) {
     <div className="pt-2">
       <div className="flex items-center gap-2 pt-1 pb-1">
         <div className="flex-1 h-px bg-[var(--border2)]" />
-        <span className="text-[9px] font-bold uppercase tracking-wider text-[var(--muted)] shrink-0">{title}</span>
+        <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--muted)] shrink-0">{title}</span>
         <div className="flex-1 h-px bg-[var(--border2)]" />
       </div>
       <div className="opacity-55 divide-y divide-[var(--border)]/40">
@@ -222,7 +222,7 @@ function MatchupPill({ label, myTeam, myConf, oppConf, info, accentBorder, mySlo
   const [showRosters, setShowRosters] = useState(false);
   if (!info) {
     return (
-      <div className={`flex-1 min-w-[220px] bg-[var(--bg)]/60 border ${accentBorder} rounded-lg p-3 flex items-center justify-center`}>
+      <div className="flex-1 min-w-[220px] bg-[var(--surface2)]/40 rounded-lg p-3 flex items-center justify-center">
         <span className="text-xs text-[var(--muted)] italic">No {label.toLowerCase()} matchup this week</span>
       </div>
     );
@@ -265,17 +265,17 @@ function MatchupPill({ label, myTeam, myConf, oppConf, info, accentBorder, mySlo
   const myStandingsPts = result === "W" ? (isInConf ? 2 : 1) : result === "T" ? (isInConf ? 1 : 0.5) : 0;
   const RESULT_STYLE = { W: "bg-[var(--pos)]/20 text-[var(--pos)]", L: "bg-[var(--neg)]/20 text-[var(--neg)]", T: "bg-[var(--muted)]/20 text-[var(--muted)]" };
   return (
-    <div className={`bg-[var(--bg)]/60 border ${accentBorder} rounded-lg p-3`}>
+    <div className="bg-[var(--surface2)]/40 rounded-lg p-3">
       <div className="flex items-center justify-between mb-1.5">
         <span className="tracking-wider text-xs uppercase font-semibold text-[var(--muted)]">{label}</span>
         {/* On a phone the LP gain lives up here instead of inside the W/L badge, so the badge stays
             short and the team names next to it have room. */}
         {isFinal && (
-          <span className="text-[10px] font-semibold text-[var(--pos)]">
-            Final{result && <span className="sm:hidden"> &middot; +{myStandingsPts} {STANDINGS_PTS.short}</span>}
+          <span className="text-[11px] font-semibold text-[var(--pos)]">
+            Final{result && <span className="sm:hidden"> &middot; +{myStandingsPts} <Abbr term="LP" /></span>}
           </span>
         )}
-        {!isFinal && !isLive && showScores && <span className="text-[10px] font-semibold text-[var(--proj)]">Projected</span>}
+        {!isFinal && !isLive && showScores && <span className="text-[11px] font-semibold text-[var(--proj)]">Projected</span>}
       </div>
 
       {/* Below sm, each side gets the FULL card width on its own row instead of squeezing into a
@@ -286,7 +286,7 @@ function MatchupPill({ label, myTeam, myConf, oppConf, info, accentBorder, mySlo
           <div className="flex items-center gap-1.5 min-w-0 sm:w-full sm:justify-end">
             {result && (
               <span className={`text-sm font-black px-2 py-0.5 rounded shrink-0 whitespace-nowrap ${RESULT_STYLE[result]}`}>
-                {result}<span className="hidden sm:inline"> +{myStandingsPts} {STANDINGS_PTS.short}</span>
+                {result}<span className="hidden sm:inline"> +{myStandingsPts} <Abbr term="LP" /></span>
               </span>
             )}
             <TeamName manager={myTeam} conf={myConf} className="font-semibold truncate" />
@@ -295,20 +295,20 @@ function MatchupPill({ label, myTeam, myConf, oppConf, info, accentBorder, mySlo
             <span className={`text-lg font-bold ${showScores ? myBigColor : "text-[var(--muted)]"}`}>
               {showScores && bigMy != null ? bigMy.toFixed(2) : "--"}
               {isLive && showScores && bigMy != null && (
-                <span className="ml-1 text-[10px] font-bold uppercase tracking-wide text-[var(--muted)]">Actual</span>
+                <span className="ml-1 text-[11px] font-bold uppercase tracking-wide text-[var(--muted)]">Actual</span>
               )}
               {!isFinal && !isLive && showScores && bigMy != null && (
-                <span className="ml-1 text-[10px] font-bold uppercase tracking-wide text-[var(--proj)]">Proj</span>
+                <span className="ml-1 text-[11px] font-bold uppercase tracking-wide text-[var(--proj)]">Proj</span>
               )}
             </span>
             {/* Live: myScore itself IS the blended projected-final (bigMy shows the live-partial
                 actual instead). Final: myScore now equals the real final, so the pregame
                 myProjected is the only meaningful "what was it projected to be" left to show. */}
             {showCaption && isLive && myScore != null && (
-              <span className="text-[10px] text-[var(--proj)]">{myScore.toFixed(2)} proj</span>
+              <span className="text-[11px] text-[var(--proj)]">{myScore.toFixed(2)} proj</span>
             )}
             {showCaption && isFinal && myProjected != null && (
-              <span className={`text-[10px] ${myProjColor}`}>{myProjected.toFixed(2)} proj</span>
+              <span className={`text-[11px] ${myProjColor}`}>{myProjected.toFixed(2)} proj</span>
             )}
           </span>
         </div>
@@ -317,15 +317,15 @@ function MatchupPill({ label, myTeam, myConf, oppConf, info, accentBorder, mySlo
             <div className="sm:hidden py-1" title={winPctIsRough ? "Rough estimate -- limited data so far this week" : undefined}>
               <div className="flex items-center gap-2 mb-1">
                 <div className="flex-1 h-px bg-[var(--border)]/60" />
-                <span className="text-[9px] font-bold uppercase tracking-wider text-[var(--muted)]">Win probability</span>
+                <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--muted)]">Win probability</span>
                 <div className="flex-1 h-px bg-[var(--border)]/60" />
               </div>
               <div className="flex items-center gap-2">
-                <span className="w-9 text-left text-[10px] font-mono font-bold text-[var(--text2)]">{myWinPctPercent}%</span>
+                <span className="w-9 text-left text-[11px] font-mono font-bold text-[var(--text2)]">{myWinPctPercent}%</span>
                 <div className="flex-1 h-2 rounded-full bg-[var(--surface2)] overflow-hidden flex">
                   <div className="h-full bg-[var(--accent)]" style={{ width: `${myWinPctPercent}%` }} />
                 </div>
-                <span className="w-9 text-right text-[10px] font-mono font-bold text-[var(--text2)]">{oppWinPctPercent}%</span>
+                <span className="w-9 text-right text-[11px] font-mono font-bold text-[var(--text2)]">{oppWinPctPercent}%</span>
               </div>
             </div>
           ) : (
@@ -345,7 +345,7 @@ function MatchupPill({ label, myTeam, myConf, oppConf, info, accentBorder, mySlo
               const oppStandingsPts = oppResult === "W" ? (isInConf ? 2 : 1) : oppResult === "T" ? (isInConf ? 1 : 0.5) : 0;
               return (
                 <span className={`text-sm font-black px-2 py-0.5 rounded shrink-0 whitespace-nowrap ${RESULT_STYLE[oppResult]}`}>
-                  {oppResult}<span className="hidden sm:inline"> +{oppStandingsPts} {STANDINGS_PTS.short}</span>
+                  {oppResult}<span className="hidden sm:inline"> +{oppStandingsPts} <Abbr term="LP" /></span>
                 </span>
               );
             })()}
@@ -354,17 +354,17 @@ function MatchupPill({ label, myTeam, myConf, oppConf, info, accentBorder, mySlo
             <span className={`text-lg font-bold ${showScores ? oppBigColor : "text-[var(--muted)]"}`}>
               {showScores && bigOpp != null ? bigOpp.toFixed(2) : "--"}
               {isLive && showScores && bigOpp != null && (
-                <span className="ml-1 text-[10px] font-bold uppercase tracking-wide text-[var(--muted)]">Actual</span>
+                <span className="ml-1 text-[11px] font-bold uppercase tracking-wide text-[var(--muted)]">Actual</span>
               )}
               {!isFinal && !isLive && showScores && bigOpp != null && (
-                <span className="ml-1 text-[10px] font-bold uppercase tracking-wide text-[var(--proj)]">Proj</span>
+                <span className="ml-1 text-[11px] font-bold uppercase tracking-wide text-[var(--proj)]">Proj</span>
               )}
             </span>
             {showCaption && isLive && oppScore != null && (
-              <span className="text-[10px] text-[var(--proj)]">{oppScore.toFixed(2)} proj</span>
+              <span className="text-[11px] text-[var(--proj)]">{oppScore.toFixed(2)} proj</span>
             )}
             {showCaption && isFinal && oppProjected != null && (
-              <span className={`text-[10px] ${oppProjColor}`}>{oppProjected.toFixed(2)} proj</span>
+              <span className={`text-[11px] ${oppProjColor}`}>{oppProjected.toFixed(2)} proj</span>
             )}
           </span>
         </div>
@@ -388,9 +388,9 @@ function MatchupPill({ label, myTeam, myConf, oppConf, info, accentBorder, mySlo
         <button
           type="button"
           onClick={() => setShowRosters(v => !v)}
-          className="w-full flex items-center justify-center gap-1.5 text-[11px] font-semibold text-[var(--text2)] hover:text-white bg-[var(--surface)]/80 hover:bg-[var(--surface2)] border border-[var(--border)]/80 rounded-md py-1 mt-2 uppercase tracking-wider transition-all duration-200"
+          className="w-full flex items-center justify-center gap-1.5 text-xs font-semibold text-[var(--text2)] hover:text-[var(--text)] rounded-md py-2 min-h-[40px] mt-1 transition-colors"
         >
-          {showRosters ? "Hide Rosters" : "Expand Rosters"}
+          {showRosters ? "Hide lineups" : "Show lineups"}
           <ChevronDown className={`w-3 h-3 transition-transform duration-200 ${showRosters ? "rotate-180" : ""}`} />
         </button>
       )}
@@ -416,14 +416,14 @@ export default function ManagerMatchupRow({ manager, conf, intra, inter, afcSlot
   const interAccent = inter ? CONF_STYLES[inter.oppConf].border : style.border;
   const slotsFor = (c) => (c === "AFC" ? afcSlots : nfcSlots);
   return (
-    <div className="bg-[var(--surface)]/60 backdrop-blur-md border border-[var(--border)]/80 rounded-xl p-4 hover:border-[var(--border2)] transition-all duration-200">
+    <div className="bg-[var(--surface)] border border-[var(--border)] rounded-xl p-3 sm:p-4">
       {/* Skipped on your own "Your Matchups" card (Home / This Week) -- that context already makes
           clear whose matchups these are (plus the big team logo above it), so repeating your own
           name/conference badge right above it again is just noise. The Matchups tab's list of
           EVERY manager still needs it, since there it's the only thing identifying each card. */}
       {!hideHeader && (
         <div className="flex items-center gap-2 mb-3 min-w-0">
-          <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${style.badge} shrink-0`}>{conf}</span>
+          <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${style.badge} shrink-0`}>{conf}</span>
           <TeamName manager={manager} conf={conf} className="font-bold min-w-0" />
         </div>
       )}

@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { SCORE_COLOR, scoreState, positionStyle } from '../lib/theme';
 import { playerLabel, projectedPoints } from '../lib/players';
-import { STANDINGS_PTS } from '../lib/terms';
+import Abbr from './Abbr';
 import { useNameDisplay } from '../context/NameDisplayContext';
 import { useRosterModal } from '../context/RosterModalContext';
 import { InjuryBadge } from './shared';
@@ -57,19 +57,18 @@ function TeamSide({ manager, conf, standing, align, score, scoreClass, proj }) {
         onClick={(e) => { e.stopPropagation(); openRoster(manager, conf); }}
         className={`flex flex-col sm:items-center gap-1.5 sm:gap-2 min-w-0 max-w-full ${right ? 'items-end sm:flex-row-reverse text-right' : 'items-start sm:flex-row text-left'}`}
       >
-        <TeamMiniLogo manager={manager} size={40} className="shrink-0" />
+        <TeamMiniLogo manager={manager} size={32} className="shrink-0" />
         <span className="min-w-0 max-w-full">
           <span className="block font-bold text-sm text-[var(--text)] truncate">{name}</span>
-          {aside && aside !== name && <span className="block text-xs font-semibold text-[var(--text2)] truncate">({aside})</span>}
           <span className="block text-[11px] text-[var(--muted)] truncate">
-            {standing ? `${standing.overallRecord} · #${standing.rank} ${conf}` : conf}
+            {[aside && aside !== name ? aside : null, standing ? `${standing.overallRecord} · #${standing.rank} ${conf}` : conf].filter(Boolean).join(' · ')}
           </span>
         </span>
       </button>
       <span className={`font-mono font-extrabold text-3xl leading-none tracking-tight ${scoreClass}`}>
         {score != null ? score.toFixed(2) : '--'}
       </span>
-      {proj != null && <span className="font-mono text-[11px] text-[var(--proj)]">{proj.toFixed(2)} proj</span>}
+      {proj != null && <span className="font-mono text-[11px] tabular-nums text-[var(--proj)]">{proj.toFixed(2)} proj</span>}
     </div>
   );
 }
@@ -77,7 +76,7 @@ function TeamSide({ manager, conf, standing, align, score, scoreClass, proj }) {
 function ScoreCard({ game, manager, conf, info, standingOf, selected, onSelect }) {
   if (!info) {
     return (
-      <div className="rounded-2xl border border-dashed border-[var(--border)] p-4 text-sm text-[var(--muted)] flex items-center justify-center min-h-[9rem]">
+      <div className="rounded-xl border border-dashed border-[var(--border)] p-4 text-sm text-[var(--muted)] flex items-center justify-center min-h-[9rem]">
         No {game.label.toLowerCase()} game this week
       </div>
     );
@@ -85,9 +84,11 @@ function ScoreCard({ game, manager, conf, info, standingOf, selected, onSelect }
   const s = scoreLine(info);
   const oppConf = info.oppConf || conf;
   const status = info.isFinal
-    ? { text: s.result === 'W' ? `Won · +${game.worth} ${STANDINGS_PTS.short}` : s.result === 'T' ? `Tied · +${game.worth / 2} ${STANDINGS_PTS.short}` : 'Lost', cls: s.result === 'L' ? 'text-[var(--neg)]' : 'text-[var(--pos)]' }
+    ? { text: s.result === 'W' ? <>Won · +{game.worth} <Abbr term="LP" /></> : s.result === 'T' ? <>Tied · +{game.worth / 2} <Abbr term="LP" /></> : 'Lost', cls: s.result === 'L' ? 'text-[var(--neg)]' : 'text-[var(--pos)]' }
     : info.isLive ? { text: 'Live', cls: 'text-[var(--live)]' }
     : { text: s.showScores ? 'Projected' : 'Upcoming', cls: 'text-[var(--proj)]' };
+  // A playoff game has no LP: the winner just advances (the Toilet Bowl advances the lower score).
+  if (game.playoff && info.isFinal) status.text = s.result === 'W' ? 'Won' : s.result === 'T' ? 'Tied' : 'Lost';
   // Final: the winner's score stands out and the loser's dims. Live: both in the live color.
   const tone = (mine) => {
     if (!s.showScores) return 'text-[var(--muted)]';
@@ -100,24 +101,24 @@ function ScoreCard({ game, manager, conf, info, standingOf, selected, onSelect }
       role="button" tabIndex={0} aria-pressed={selected}
       onClick={onSelect}
       onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect(); } }}
-      className={`rounded-2xl border p-4 cursor-pointer transition-colors duration-150 bg-[var(--surface)] ${
+      className={`rounded-xl border p-3 sm:p-4 cursor-pointer transition-colors duration-150 bg-[var(--surface)] ${
         selected ? 'border-[var(--accent)] ring-1 ring-[var(--accent)]' : 'border-[var(--border)] hover:border-[var(--border2)]'
       }`}
     >
-      <div className="flex items-center justify-between gap-2 mb-3 text-[11px] font-semibold uppercase tracking-wider">
-        <span className="text-[var(--muted)]">{game.label} <span className="normal-case tracking-normal font-normal">· win = {game.worth} {STANDINGS_PTS.short}</span></span>
+      <div className="flex items-center justify-between gap-2 mb-2 text-[11px] font-semibold uppercase tracking-wider">
+        <span className="text-[var(--muted)]">{game.label}{!game.playoff && <> <span className="normal-case tracking-normal font-normal">· win = {game.worth} <Abbr term="LP" /></span></>}</span>
         <span className={`shrink-0 ${status.cls}`}>{status.text}</span>
       </div>
       <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-start gap-3">
         <TeamSide manager={manager} conf={conf} standing={standingOf(manager)} score={s.showScores ? s.my : null} scoreClass={tone(true)} proj={s.myProj} />
-        <span className="self-center text-[11px] font-bold text-[var(--muted)] pt-12">VS</span>
+        <span className="self-center text-[11px] font-bold text-[var(--muted)] pt-6">vs</span>
         <TeamSide manager={info.opponent} conf={oppConf} standing={standingOf(info.opponent)} align="right" score={s.showScores ? s.opp : null} scoreClass={tone(false)} proj={s.oppProj} />
       </div>
       {s.winPct != null && (
-        <div className="mt-4" title={info.winPctIsRough ? 'Rough estimate -- limited data so far this week' : undefined}>
+        <div className="mt-3" title={info.winPctIsRough ? 'Rough estimate -- limited data so far this week' : undefined}>
           <div className="flex justify-between text-[11px] font-mono font-bold text-[var(--text2)] mb-1">
             <span>{s.winPct}%</span>
-            <span className="font-sans font-semibold uppercase tracking-wider text-[10px] text-[var(--muted)]">Win probability</span>
+            <span className="font-sans font-semibold uppercase tracking-wider text-[11px] text-[var(--muted)]">Win probability</span>
             <span>{100 - s.winPct}%</span>
           </div>
           <div className="h-1.5 rounded-full bg-[var(--surface2)] overflow-hidden">
@@ -141,10 +142,10 @@ function PlayerCell({ id, pts, proj, playersDB, byTeamWeek, week, align }) {
   const color = SCORE_COLOR[scoreState({ hasActual, isLive, actual, projected: proj })];
   return (
     <div className={`flex items-center gap-2 min-w-0 ${right ? 'flex-row-reverse text-right' : ''}`}>
-      <PlayerAvatar playerId={id} position={p.position} className="hidden sm:block w-11 h-11 shrink-0" />
+      <PlayerAvatar playerId={id} position={p.position} className="hidden sm:block w-8 h-8 shrink-0" />
       <div className="min-w-0 flex-1">
         <PlayerNameButton
-          playerId={id} position={p.position} className={`block max-w-full font-semibold text-[13px] sm:text-base text-[var(--text)] truncate ${right ? 'ml-auto text-right' : ''}`}
+          playerId={id} position={p.position} className={`block max-w-full font-semibold text-[13px] sm:text-sm text-[var(--text)] truncate ${right ? 'ml-auto text-right' : ''}`}
           name={<><span className="sm:hidden">{shortName(p.name, p.position)}</span><span className="hidden sm:inline">{p.name}</span></>}
         />
         <div className={`flex items-center gap-1 min-w-0 text-[11px] sm:text-[13px] text-[var(--muted)] ${right ? 'justify-end' : ''}`}>
@@ -153,9 +154,11 @@ function PlayerCell({ id, pts, proj, playersDB, byTeamWeek, week, align }) {
         </div>
       </div>
       {/* Points scored (big; "--" before kickoff), with the projection labeled underneath. */}
-      <div className={`shrink-0 font-mono leading-tight flex flex-col ${right ? 'items-start' : 'items-end'}`}>
-        <span className={`text-sm sm:text-xl font-extrabold tabular-nums ${hasActual ? color : 'text-[var(--muted)]'}`}>{hasActual ? actual.toFixed(2) : '--'}</span>
-        {proj != null && <span className="text-[10px] sm:text-[13px] font-semibold text-[var(--proj)] whitespace-nowrap"><span className="hidden sm:inline">proj </span>{proj.toFixed(1)}</span>}
+      <div className={`shrink-0 font-mono leading-tight flex flex-col sm:items-baseline ${right ? 'items-start sm:flex-row-reverse sm:gap-2' : 'items-end sm:flex-row sm:gap-2'}`}>
+        {hasActual
+          ? <span className={`text-sm sm:text-base font-extrabold tabular-nums ${color}`}>{actual.toFixed(2)}</span>
+          : proj == null && <span className="text-sm font-extrabold text-[var(--muted)]">--</span>}
+        {proj != null && <span className={`whitespace-nowrap tabular-nums font-medium text-[var(--proj)] ${hasActual ? 'text-[11px] sm:text-xs sm:order-first' : 'text-xs sm:text-sm'}`}><span className="hidden sm:inline">proj </span>{proj.toFixed(2)}</span>}
       </div>
     </div>
   );
@@ -163,7 +166,7 @@ function PlayerCell({ id, pts, proj, playersDB, byTeamWeek, week, align }) {
 
 function LineupRow({ slot, left, right, shared }) {
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)_2.5rem_minmax(0,1fr)] sm:grid-cols-[minmax(0,1fr)_3.25rem_minmax(0,1fr)] items-center gap-2 sm:gap-4 py-2 sm:py-3">
+    <div className="grid grid-cols-[minmax(0,1fr)_2.5rem_minmax(0,1fr)] sm:grid-cols-[minmax(0,1fr)_3.25rem_minmax(0,1fr)] items-center gap-2 sm:gap-4 py-1.5 sm:py-2">
       <PlayerCell {...left} {...shared} />
       <span className={`justify-self-center text-[11px] sm:text-[13px] font-extrabold uppercase rounded-md px-1.5 sm:px-2 py-0.5 sm:py-1 ${positionStyle(slot)}`}>
         {SLOT_SHORT[slot] || slot}
@@ -186,8 +189,8 @@ function Lineups({ info, mySlots, playersDB, weekProjections, byTeamWeek, week }
   const benchRows = Math.max(myBench.length, oppBench.length);
   const benchSlot = (list, i) => ((list === myBench ? info.myIrIds : info.oppIrIds) || []).includes(list[i]) ? 'IR' : 'BN';
   return (
-    <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-3 sm:px-4 py-1">
-      <p className="pt-2 pb-1 text-[11px] sm:text-[13px] text-[var(--muted)] text-center">
+    <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 sm:px-4">
+      <p className="pt-3 pb-2 text-[11px] sm:text-xs text-[var(--muted)] text-center">
         Points scored, with the <span className="text-[var(--proj)] font-semibold">projection</span> underneath ·
         <span className="text-[var(--pos)] font-semibold"> green</span> beat it, <span className="text-[var(--neg)] font-semibold">red</span> fell short
       </p>
@@ -207,7 +210,7 @@ function Lineups({ info, mySlots, playersDB, weekProjections, byTeamWeek, week }
         <>
           <button
             type="button" onClick={() => setShowBench(v => !v)}
-            className="w-full flex items-center justify-center gap-1.5 border-t border-[var(--border)]/60 py-2.5 text-xs font-semibold text-[var(--text2)] hover:text-[var(--text)]"
+            className="w-full flex items-center justify-center gap-1.5 border-t border-[var(--border)]/60 py-3 min-h-[44px] text-xs font-semibold text-[var(--text2)] hover:text-[var(--text)]"
           >
             {showBench ? 'Hide bench' : 'Show bench'}
             <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-200 ${showBench ? 'rotate-180' : ''}`} />
@@ -232,15 +235,32 @@ function Lineups({ info, mySlots, playersDB, weekProjections, byTeamWeek, week }
   );
 }
 
-export default function MyMatchups({ manager, conf, intra, inter, afcSlots, nfcSlots, standings, playersDB, weekProjections, byTeamWeek, week }) {
+// `playoff` ({ label, empty }) switches to a playoff week: just the one bracket game (`intra`), tagged
+// with its round and bracket, or `empty` ("Not in the playoffs this week") when the team has none.
+export default function MyMatchups({ manager, conf, intra, inter, afcSlots, nfcSlots, standings, playersDB, weekProjections, byTeamWeek, week, playoff = null }) {
   const games = { intra, inter };
   const [picked, setPicked] = useState('intra');
   const selected = games[picked] ? picked : (intra ? 'intra' : 'inter');
   const standingOf = (m) => standings?.get(m) || null;
   const info = games[selected];
+  if (playoff) {
+    return (
+      <div className="space-y-4">
+        {intra
+          ? <ScoreCard game={{ key: 'intra', label: playoff.label, playoff: true }} manager={manager} conf={conf} info={intra} standingOf={standingOf} selected onSelect={() => {}} />
+          : <div className="rounded-xl border border-dashed border-[var(--border)] p-4 text-sm text-[var(--muted)] flex items-center justify-center min-h-[9rem]">{playoff.empty}</div>}
+        {intra && (
+          <Lineups
+            key={`playoff-${week}`} info={intra} mySlots={conf === 'AFC' ? afcSlots : nfcSlots}
+            playersDB={playersDB} weekProjections={weekProjections} byTeamWeek={byTeamWeek} week={week}
+          />
+        )}
+      </div>
+    );
+  }
   return (
-    <div className="space-y-3">
-      <div className="grid gap-3 sm:grid-cols-2">
+    <div className="space-y-4">
+      <div className="grid gap-4 sm:grid-cols-2">
         {GAMES.map(game => (
           <ScoreCard
             key={game.key} game={game} manager={manager} conf={conf} info={games[game.key]} standingOf={standingOf}

@@ -1,11 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useRosterModal } from '../context/RosterModalContext';
 import { useMatchupPreview } from '../context/MatchupPreviewContext';
-import { Check, Clipboard, Crown, Minus, Plus, Presentation, RotateCcw, Shirt, Trophy, Utensils, Wine } from 'lucide-react';
+import { ChevronDown, Crown, Minus, Plus, Presentation, RotateCcw, Shirt, Trophy, Utensils, Wine } from 'lucide-react';
 import { useNameDisplay } from '../context/NameDisplayContext';
 import { useTeamLogo } from '../context/TeamLogoContext';
 import { buildPostseasonSeeds } from '../lib/statsMath';
 import ExportControls from './ExportControls';
+import { CardHeader, Segmented, JumpBar } from './ui';
 import useElementPngExport from '../hooks/useElementPngExport';
 import { HIGH_SCORE_PRIZES } from '../lib/highScorePrizes';
 
@@ -13,6 +14,15 @@ const PLAYOFF_WEEKS = [15, 16, 17];
 const WEEKLY_PRIZE = 15;
 const WEEKLY_PRIZE_WEEKS = 14;
 const BASE_OVERALL_PRIZE = 150;
+
+// One scrolling page: bracket, race, Toilet Bowl, with a jump bar. A link's ?view= scrolls to its section.
+const VIEWS = ['bracket', 'race', 'toilet'];
+const JUMP_ITEMS = [['bracket', 'Bracket'], ['race', 'Race'], ['toilet', 'Toilet Bowl']];
+function viewFromHash() {
+  const query = window.location.hash.slice(1).split('?')[1];
+  const v = query ? new URLSearchParams(query).get('view') : null;
+  return VIEWS.includes(v) ? v : null;
+}
 
 const TOILET_CONSEQUENCES = [
   { title: 'Costume Day', icon: Shirt },
@@ -87,6 +97,51 @@ function buildConferenceBracket(standings, postseasonByWeek, currentWeek, toilet
   return { seeds, byes, first, second, final, champion: final.advancing };
 }
 
+const ROUND_NAMES = { 15: 'Quarterfinal', 16: 'Semifinal', 17: 'Final' };
+
+// The overall champion is decided by the two conference champions' Week 17 scores (higher wins; the
+// Toilet Bowl takes the lower). Resolves only once Week 17 is over, as the bracket does.
+function overallChampion(nfc, afc, toilet, currentWeek) {
+  const nfcTeam = nfc.champion;
+  const afcTeam = afc.champion;
+  const nfcScore = nfc.final.scores?.[nfcTeam?.manager];
+  const afcScore = afc.final.scores?.[afcTeam?.manager];
+  const resolved = currentWeek > 17 && nfcTeam && afcTeam && nfcScore !== afcScore;
+  const champion = resolved
+    ? (toilet ? (nfcScore < afcScore ? nfcTeam : afcTeam) : (nfcScore > afcScore ? nfcTeam : afcTeam))
+    : null;
+  return { nfcTeam, afcTeam, nfcScore, afcScore, champion };
+}
+
+// One playoff week for the Scoreboard and Match: every bracket game of both conferences and both
+// brackets (winners + Toilet Bowl), taken from the same buildConferenceBracket the Playoffs tab draws
+// so the two always agree. Empty slots carry a placeholder ("Winner of #4/#5") instead of a team.
+function playoffWeekGames(week, { afcStandings, nfcStandings, afcPostseason, nfcPostseason, currentWeek }) {
+  const games = [];
+  const byes = [];
+  const brackets = {};
+  [['AFC', afcStandings, afcPostseason], ['NFC', nfcStandings, nfcPostseason]].forEach(([conf, standings, postseason]) => {
+    [false, true].forEach(toilet => {
+      const bracket = buildConferenceBracket(standings || [], postseason, currentWeek, toilet);
+      brackets[`${conf}:${toilet ? 'toilet' : 'winners'}`] = bracket;
+      const word = toilet ? 'Loser' : 'Winner';
+      const feeder = i => `${word} of #${bracket.first[i].teamA?.rank ?? bracket.first[i].teamA?.seed ?? '—'}/#${bracket.first[i].teamB?.rank ?? bracket.first[i].teamB?.seed ?? '—'}`;
+      const list = week === 15 ? bracket.first : week === 16 ? bracket.second : [bracket.final];
+      list.forEach((game, i) => {
+        const placeholders = week === 16
+          ? [`Seed ${bracket.byes[i]?.seed ?? '—'}`, feeder(i)]
+          : week === 17 ? ['Semifinal winner', 'Semifinal winner'].map(t => (toilet ? t.replace('winner', 'loser') : t)) : ['TBD', 'TBD'];
+        games.push({ conf, toilet, round: ROUND_NAMES[week], game, placeholders });
+      });
+      if (week === 15) bracket.byes.forEach(team => team && byes.push({ conf, toilet, team }));
+    });
+  });
+  const overall = week === 17
+    ? { winners: overallChampion(brackets['NFC:winners'], brackets['AFC:winners'], false, currentWeek), toilet: overallChampion(brackets['NFC:toilet'], brackets['AFC:toilet'], true, currentWeek) }
+    : null;
+  return { games, byes, overall };
+}
+
 function BracketLogo({ manager }) {
   const logoUrl = useTeamLogo(manager);
   const [failed, setFailed] = useState(false);
@@ -98,7 +153,8 @@ function BracketLogo({ manager }) {
 // Cards are a fixed size, and the PNG export re-flows text instead of clipping it, so very long names
 // are shortened here (the full name is in the tooltip and the click popup) to keep both layouts identical.
 const clip = (text, max) => (text && text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text);
-const NAME_MAX = 20;
+// One line per name: about as many characters as fit between the logo and the score.
+const NAME_MAX = 15;
 const SUBTEXT_MAX = 15;
 
 function TeamRow({ team, score, placeholder, conf, activeManager, onHover, onSelect, winner, loser }) {
@@ -129,7 +185,7 @@ function TeamRow({ team, score, placeholder, conf, activeManager, onHover, onSel
       onFocus={() => onHover(teamKey)}
       onBlur={() => onHover(null)}
       onClick={() => onSelect(teamKey)}
-      title={`${primary}${secondary && secondary !== primary ? ` (${secondary})` : ''} · click for details`}
+      title={`${primary}${secondary && secondary !== primary ? ` (${secondary})` : ''} · tap for details`}
     >
       <span className={`playoff-seed ${isPfWildcard ? 'is-pf-wildcard' : ''}`} title={isPfWildcard ? `Conference rank #${displayRank}; enters as the highest-PF wildcard` : `Conference rank #${displayRank}`}>
         #{displayRank}
@@ -268,16 +324,16 @@ function ConferenceTree({ conf, bracket, mirrored, toilet, activeManager, onHove
 }
 
 function OverallChampion({ nfc, afc, toilet, currentWeek, activeManager, onHover, onSelect, overallPrize }) {
-  const nfcTeam = nfc.champion;
-  const afcTeam = afc.champion;
-  const nfcScore = nfc.final.scores?.[nfcTeam?.manager];
-  const afcScore = afc.final.scores?.[afcTeam?.manager];
-  const resolved = currentWeek > 17 && nfcTeam && afcTeam && nfcScore !== afcScore;
-  const champion = resolved
-    ? (toilet ? (nfcScore < afcScore ? nfcTeam : afcTeam) : (nfcScore > afcScore ? nfcTeam : afcTeam))
-    : null;
+  const { nfcTeam, afcTeam, nfcScore, afcScore, champion } = overallChampion(nfc, afc, toilet, currentWeek);
 
   return (
+    <div className="playoff-overall-col">
+      {/* Continues the round headings (Quarterfinals W15, Semifinals W16, Final W17): the overall
+          champion is decided by the same Week 17 scores, not an extra game. */}
+      <div className="playoff-overall-heading">
+        <strong>Overall</strong>
+        <span>Week 17 · same scores</span>
+      </div>
     <div className="playoff-overall-card">
       <div className="playoff-overall-icon">{toilet ? '🚽' : <Trophy className="w-6 h-6" />}</div>
       <span className="playoff-overall-kicker">Overall</span>
@@ -302,34 +358,41 @@ function OverallChampion({ nfc, afc, toilet, currentWeek, activeManager, onHover
       )}
       <p>{toilet ? 'Lower Week 17 score takes the throne.' : 'Higher Week 17 score wins it all.'}</p>
     </div>
+    </div>
   );
 }
 
-function WineCalculator({ wineWeeks, knownWineChoices, onChange, overallPrize, weeklyCash }) {
+// One slim line under the winners bracket. Tapping it opens the wine-choices stepper right below it
+// (the champion prize grows $15 for every weekly high-score winner who picks wine over cash).
+function PrizeLine({ wineWeeks, knownWineChoices, onChange, overallPrize, weeklyCash }) {
+  const [open, setOpen] = useState(false);
   return (
-    <section className="wine-calculator" aria-label="Weekly prize calculator">
-      <div className="wine-calculator-copy">
-        <div className="prizes-section-heading compact">
-          <div>
-            <span>Weekly high score</span>
-            <h2>$15 or wine · 14 weeks</h2>
+    <div className="wine-slim" data-export-ignore="true">
+      <button type="button" className="wine-line" aria-expanded={open} onClick={() => setOpen(o => !o)}>
+        <Wine className="w-4 h-4 shrink-0 text-[var(--accent)]" aria-hidden="true" />
+        <span className="min-w-0 flex-1 text-left">
+          <b>Champion prize ${overallPrize}</b> · weekly high score: {wineWeeks} wine pick{wineWeeks === 1 ? '' : 's'} · <span className="text-[var(--accent)]">tap to adjust</span>
+        </span>
+        <ChevronDown className={`w-4 h-4 shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
+      </button>
+      {open && (
+        <div className="wine-panel">
+          <p>Weekly high score: ${WEEKLY_PRIZE} or wine, {WEEKLY_PRIZE_WEEKS} weeks. Each wine pick adds ${WEEKLY_PRIZE} to the champion prize.</p>
+          <div className="wine-stepper" aria-label="Wine choices calculator">
+            <button type="button" onClick={() => onChange(Math.max(knownWineChoices, wineWeeks - 1))} disabled={wineWeeks === knownWineChoices} aria-label="Remove one preview wine choice"><Minus className="w-4 h-4" /></button>
+            <div>
+              <strong>{wineWeeks}</strong>
+              <span>wine choice{wineWeeks === 1 ? '' : 's'}</span>
+            </div>
+            <button type="button" onClick={() => onChange(Math.min(WEEKLY_PRIZE_WEEKS, wineWeeks + 1))} disabled={wineWeeks === WEEKLY_PRIZE_WEEKS} aria-label="Add one wine choice"><Plus className="w-4 h-4" /></button>
           </div>
-          <Wine className="w-6 h-6" />
+          <div className="wine-results">
+            <div><span>Weekly cash paid</span><strong>${weeklyCash}</strong></div>
+            <div><span>Overall champion</span><strong>${overallPrize}</strong></div>
+          </div>
         </div>
-      </div>
-      <div className="wine-stepper" aria-label="Wine choices calculator">
-        <button type="button" onClick={() => onChange(Math.max(knownWineChoices, wineWeeks - 1))} disabled={wineWeeks === knownWineChoices} aria-label="Remove one preview wine choice"><Minus className="w-4 h-4" /></button>
-        <div>
-          <strong>{wineWeeks}</strong>
-          <span>wine choice{wineWeeks === 1 ? '' : 's'}</span>
-        </div>
-        <button type="button" onClick={() => onChange(Math.min(WEEKLY_PRIZE_WEEKS, wineWeeks + 1))} disabled={wineWeeks === WEEKLY_PRIZE_WEEKS} aria-label="Add one wine choice"><Plus className="w-4 h-4" /></button>
-      </div>
-      <div className="wine-results">
-        <div><span>Weekly cash paid</span><strong>${weeklyCash}</strong></div>
-        <div><span>Overall champion</span><strong>${overallPrize}</strong></div>
-      </div>
-    </section>
+      )}
+    </div>
   );
 }
 
@@ -353,14 +416,9 @@ function MobileBracket({ afc, nfc, toilet, currentWeek, activeManager, onHover, 
   const advanceWord = toilet ? 'Loser' : 'Winner';
   const cardProps = { conf, accent, activeManager, onHover, onSelect };
   return (
-    <div className="playoff-mobile lg:hidden space-y-4 px-3 pb-4" data-export-ignore="true">
-      <div className="flex rounded-xl border border-[var(--border)] bg-[var(--surface2)] p-1 gap-1" role="tablist" aria-label="Conference">
-        {['NFC', 'AFC'].map(c => (
-          <button key={c} type="button" role="tab" aria-selected={conf === c} onClick={() => setConf(c)}
-            className={`flex-1 rounded-lg py-1.5 text-sm font-extrabold ${conf === c ? 'bg-[var(--surface)] text-[var(--text)] shadow' : 'text-[var(--text2)]'}`}>
-            {c}
-          </button>
-        ))}
+    <div className="playoff-mobile lg:hidden space-y-4 px-3 pb-3 pt-3" data-export-ignore="true">
+      <div className="flex justify-center">
+        <Segmented ariaLabel="Conference" value={conf} onChange={setConf} options={[{ value: 'NFC', label: 'NFC' }, { value: 'AFC', label: 'AFC' }]} />
       </div>
       <MobileRound accent={accent} title={toilet ? 'Byes (worst two)' : 'First-round byes'} week="Week 15">
         <ByeCard team={bracket.byes[0]} {...cardProps} />
@@ -380,14 +438,6 @@ function MobileBracket({ afc, nfc, toilet, currentWeek, activeManager, onHover, 
       <OverallChampion nfc={nfc} afc={afc} toilet={toilet} currentWeek={currentWeek} activeManager={activeManager} onHover={onHover} onSelect={onSelect} overallPrize={overallPrize} />
     </div>
   );
-}
-
-function setupText(conf, bracket, toilet) {
-  const label = team => team ? `#${team.seed} ${team.manager}` : 'TBD';
-  if (toilet) {
-    return `${conf} TOILET BOWL\nByes: ${label(bracket.byes[0])}, ${label(bracket.byes[1])}\n${label(bracket.first[0].teamA)} vs ${label(bracket.first[0].teamB)}\n${label(bracket.first[1].teamA)} vs ${label(bracket.first[1].teamB)}`;
-  }
-  return `${conf} PLAYOFFS\nByes: ${label(bracket.byes[0])}, ${label(bracket.byes[1])}\n${label(bracket.first[0].teamA)} vs ${label(bracket.first[0].teamB)}\n${label(bracket.first[1].teamA)} vs ${label(bracket.first[1].teamB)}`;
 }
 
 // What a team has ahead of it: its next unfinished game (or last game, once it's out or has won),
@@ -455,7 +505,7 @@ function TeamPopup({ teamKey, afc, nfc, onClose }) {
   );
 }
 
-function BracketSection({ toilet, afc, nfc, currentWeek, activeManager, onHover, onSelect: toggleHighlight, copied, onCopy, overallPrize }) {
+function BracketSection({ toilet, afc, nfc, currentWeek, activeManager, onHover, onSelect: toggleHighlight, overallPrize, footer = null }) {
   const exportRef = useRef(null);
   const [popup, setPopup] = useState(null);
   // A click still highlights the team's path, and now also opens its details.
@@ -466,30 +516,20 @@ function BracketSection({ toilet, afc, nfc, currentWeek, activeManager, onHover,
   return (
     <section ref={exportRef} data-mode={imageExport.exportTheme} data-scheme={imageExport.scheme}>
       <div className="playoff-board-shell">
-        <div className="playoff-hero">
-          <div>
-            <h1>{toilet ? 'Toilet Bowl' : 'Playoff Bracket'}</h1>
-            <p>{toilet ? 'Conference ranks shown · same format as the winners bracket, but the lower score advances.' : 'Conference ranks shown · the final playoff spot goes to the highest-PF team among the remaining seven.'}</p>
-          </div>
-          <div className="playoff-actions" data-export-ignore="true">
-            <ExportControls
-              theme={imageExport.exportTheme}
-              onThemeChange={imageExport.setExportTheme}
-              onCopy={imageExport.copyPng}
-              onDownload={imageExport.downloadPng}
-              exporting={imageExport.exporting}
-              copyState={imageExport.copyState}
-              downloadState={imageExport.downloadState}
-            />
-            <button type="button" className="playoff-copy-button" onClick={onCopy}>
-              {copied ? <Check className="w-4 h-4" /> : <Clipboard className="w-4 h-4" />}
-              {copied ? 'Copied' : 'Copy Sleeper setup'}
-            </button>
-          </div>
-        </div>
+        <CardHeader title={toilet ? 'Toilet Bowl' : 'Winners bracket'} meta={toilet ? 'Lower score advances' : 'Conference ranks shown'}>
+          <ExportControls
+            theme={imageExport.exportTheme}
+            onThemeChange={imageExport.setExportTheme}
+            onCopy={imageExport.copyPng}
+            onDownload={imageExport.downloadPng}
+            exporting={imageExport.exporting}
+            copyState={imageExport.copyState}
+            downloadState={imageExport.downloadState}
+          />
+        </CardHeader>
         <MobileBracket afc={afc} nfc={nfc} toilet={toilet} currentWeek={currentWeek} activeManager={activeManager} onHover={onHover} onSelect={onSelect} overallPrize={overallPrize} />
         <button type="button" data-export-ignore="true" onClick={() => setShowFull(v => !v)}
-          className="lg:hidden mx-3 mb-3 w-[calc(100%-1.5rem)] rounded-lg border border-[var(--border)] bg-[var(--surface2)] py-2 text-xs font-bold text-[var(--text2)]">
+          className="lg:hidden mx-3 mb-3 w-[calc(100%-1.5rem)] min-h-[40px] rounded-lg border border-[var(--border)] bg-[var(--surface2)] py-2 text-xs font-bold text-[var(--text2)]">
           {showFull ? 'Hide full bracket' : 'Show full bracket (scrolls sideways)'}
         </button>
         <div className={`playoff-board-scroll ${showFull ? '' : 'hidden'} lg:block`}>
@@ -500,10 +540,7 @@ function BracketSection({ toilet, afc, nfc, currentWeek, activeManager, onHover,
           </div>
         </div>
         {popup && <TeamPopup teamKey={popup} afc={afc} nfc={nfc} onClose={() => setPopup(null)} />}
-        <div className="playoff-footnote">
-          <Crown className="w-4 h-4" />
-          <span>{toilet ? 'The lowest scorer advances each round. The Toilet Bowl champion picks two consequences.' : 'Conference champions are decided in Week 17. Their same Week 17 totals decide the overall LENZONE champion—no extra matchup.'}</span>
-        </div>
+        {footer}
       </div>
     </section>
   );
@@ -514,7 +551,6 @@ function BracketSection({ toilet, afc, nfc, currentWeek, activeManager, onHover,
 export default function PlayoffsTab({ afcStandings, nfcStandings, afcPostseason, nfcPostseason, currentWeek, latestCompletedWeek, children }) {
   const [hoveredManager, setHoveredManager] = useState(null);
   const [selectedManager, setSelectedManager] = useState(null);
-  const [copiedSection, setCopiedSection] = useState(null);
   const knownWineChoices = Object.values(HIGH_SCORE_PRIZES).filter(prize => prize.choice === 'wine').length;
   const [wineWeeks, setWineWeeks] = useState(knownWineChoices);
   const overallPrize = BASE_OVERALL_PRIZE + wineWeeks * WEEKLY_PRIZE;
@@ -527,55 +563,38 @@ export default function PlayoffsTab({ afcStandings, nfcStandings, afcPostseason,
   const seedsLocked = latestCompletedWeek >= 14;
 
   const selectManager = manager => setSelectedManager(current => current === manager ? null : manager);
-  const copySetup = async (toilet, afc, nfc) => {
-    const section = toilet ? 'toilet' : 'winners';
-    const text = [
-      `LENZONE 2026 ${toilet ? 'TOILET BOWL' : 'PLAYOFF'} SETUP`,
-      seedsLocked ? 'Official seeds after Week 14' : `Projected seeds after Week ${latestCompletedWeek}`,
-      '',
-      setupText('NFC', nfc, toilet),
-      '',
-      setupText('AFC', afc, toilet),
-      '',
-      toilet ? 'Lower score advances.' : 'Higher score advances.'
-    ].join('\n');
-    await navigator.clipboard.writeText(text);
-    setCopiedSection(section);
-    window.setTimeout(() => setCopiedSection(null), 1800);
-  };
+
+  // A pasted link with ?view= scrolls to that section.
+  useEffect(() => {
+    const v = viewFromHash();
+    if (v && v !== 'bracket') requestAnimationFrame(() => document.getElementById(`po-${v}`)?.scrollIntoView({ block: 'start' }));
+  }, []);
+  const status = seedsLocked ? 'Official seeds' : `Projected seeds through Week ${latestCompletedWeek}`;
+  const bracketProps = { currentWeek, activeManager, onHover: setHoveredManager, onSelect: selectManager };
+  const jump = 'scroll-mt-[calc(var(--sticky-top,0px)+3rem)]';
 
   return (
-    <div className="space-y-10 animate-fade-in">
-      <BracketSection
-        afc={winnersAfc} nfc={winnersNfc} currentWeek={currentWeek}
-        activeManager={activeManager} onHover={setHoveredManager} onSelect={selectManager}
-        copied={copiedSection === 'winners'} onCopy={() => copySetup(false, winnersAfc, winnersNfc)}
-        overallPrize={overallPrize}
-      />
-
-      {children}
-
-      <WineCalculator
-        wineWeeks={wineWeeks} knownWineChoices={knownWineChoices} onChange={setWineWeeks}
-        overallPrize={overallPrize} weeklyCash={weeklyCash}
-      />
-
-      <div className={`playoff-status-banner ${seedsLocked ? 'is-locked' : ''}`}>
-        <span className="playoff-status-dot" />
-        <strong>{seedsLocked ? 'Official seeds' : 'Projected brackets'}</strong>
-        <span>{seedsLocked ? 'Week 14 is complete. Use either “Copy Sleeper setup” button to enter the pairings.' : `Both brackets use completed results through Week ${latestCompletedWeek}. Seeds lock after Week 14.`}</span>
+    <div className="space-y-6 animate-fade-in">
+      <JumpBar prefix="po-" label="Jump to a playoffs section" items={JUMP_ITEMS} />
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <span className="text-xs font-semibold text-[var(--muted)]" title={seedsLocked ? undefined : 'Seeds lock after Week 14'}>{status}</span>
         {selectedManager && (
-          <button type="button" onClick={() => setSelectedManager(null)}><RotateCcw className="w-3.5 h-3.5" /> Clear highlight</button>
+          <button type="button" className="ctl-action" onClick={() => setSelectedManager(null)}><RotateCcw className="w-4 h-4" /> Clear highlight</button>
         )}
       </div>
 
-      <BracketSection
-        toilet afc={toiletAfc} nfc={toiletNfc} currentWeek={currentWeek}
-        activeManager={activeManager} onHover={setHoveredManager} onSelect={selectManager}
-        copied={copiedSection === 'toilet'} onCopy={() => copySetup(true, toiletAfc, toiletNfc)}
-      />
+      <div id="po-bracket" className={jump}>
+        <BracketSection
+          afc={winnersAfc} nfc={winnersNfc} {...bracketProps} overallPrize={overallPrize}
+          footer={<PrizeLine wineWeeks={wineWeeks} knownWineChoices={knownWineChoices} onChange={setWineWeeks} overallPrize={overallPrize} weeklyCash={weeklyCash} />}
+        />
+      </div>
+      <div id="po-race" className={jump}>{children}</div>
+      <div id="po-toilet" className={jump}>
+        <BracketSection toilet afc={toiletAfc} nfc={toiletNfc} {...bracketProps} />
+      </div>
     </div>
   );
 }
 
-export { PLAYOFF_WEEKS };
+export { PLAYOFF_WEEKS, playoffWeekGames, ROUND_NAMES };

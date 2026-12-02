@@ -53,7 +53,7 @@ export function Zoomable({ src, zoomSrc, alt = '', className = '', onError }) {
       type="button"
       onClick={(e) => { e.stopPropagation(); open(zoomSrc || src, alt); }}
       className="cursor-zoom-in shrink-0"
-      title="Click to enlarge"
+      title="Tap to enlarge"
       aria-label={alt ? `Enlarge image: ${alt}` : "Enlarge image"}
     >
       <img src={src} alt={alt} className={className} onError={onError} />

@@ -7,10 +7,11 @@ import { useNameDisplay } from '../context/NameDisplayContext';
 import lenzoneLogoRing from '../assets/lenzone-logo-ring.png';
 import lenzoneLogoBall from '../assets/lenzone-logo-ball.png';
 import ExportControls from './ExportControls';
+import { CardHeader } from './ui';
 import ScrollCue, { useNarrowScreen } from './ScrollCue';
 import useModuleExportTheme from '../hooks/useModuleExportTheme';
 
-const HEIGHT = 440;
+const HEIGHT = 410;
 // bottom has to fit a -40deg-rotated team name below every bar -- long manager names need real
 // room here or they get clipped by the chart's own edge. `left` looks oversized for just the
 // y-axis tick labels, but the FIRST bar's rotated name swings up and to the LEFT of its own bar
@@ -18,9 +19,9 @@ const HEIGHT = 440;
 // longest name needs vertically, not just enough room for a couple of digits.
 // top needs room above the tallest bar for its score number AND (for whoever has the week's
 // single highest score) the little cash/wine-glass flourish stacked above that.
-const MARGIN_BASE = { top: 46, right: 110, bottom: 170, left: 160 };
+const MARGIN_BASE = { top: 34, right: 100, bottom: 150, left: 125 };
 // On a phone the wide left gutter would eat most of the visible width, so it shrinks there.
-const MARGIN_NARROW_LEFT = 115;
+const MARGIN_NARROW_LEFT = 100;
 // One horizontal slot per team. During a live week the slot contains three clustered bars:
 // posted Actual, Sleeper's live projected finish, then the pregame projection baseline.
 // Keep each three-bar cluster compact, then use the saved width as a larger inter-team gutter.
@@ -134,7 +135,7 @@ export default function WeeklyScoresBarChart({ afcManagers, nfcManagers, afcSeas
   const [hovered, setHovered] = useState(null);
   const narrow = useNarrowScreen();
   const MARGIN = narrow ? { ...MARGIN_BASE, left: MARGIN_NARROW_LEFT } : MARGIN_BASE;
-  const axisLabelX = MARGIN.left - 76;
+  const axisLabelX = MARGIN.left - 66;
   const { mode: nameMode, displayName, managerName } = useNameDisplay();
   const graphName = (manager, conf) => {
     const primary = displayName(manager, conf);
@@ -593,7 +594,7 @@ export default function WeeklyScoresBarChart({ afcManagers, nfcManagers, afcSeas
       if (reportCard && b.actualScore != null) {
         const ly = yFor(b.actualScore);
         parts.push(`<rect x="${b.x + barW / 2 - 25}" y="${ly + 4}" width="50" height="21" rx="10.5" fill="${darkenHex(color, 0.45)}"/>`);
-        parts.push(`<text x="${b.x + barW / 2}" y="${ly + 20}" text-anchor="middle" font-family="${EXPORT_SANS}" font-size="15" font-weight="800" fill="#ffffff">${b.actualScore.toFixed(1)}</text>`);
+        parts.push(`<text x="${b.x + barW / 2}" y="${ly + 20}" text-anchor="middle" font-family="${EXPORT_SANS}" font-size="15" font-weight="800" fill="#ffffff">${b.actualScore.toFixed(2)}</text>`);
       }
       const logoUrl = logoData[b.manager];
       const clusterBarY = Math.min(...series.map(s => yFor(s.value)));
@@ -723,38 +724,30 @@ export default function WeeklyScoresBarChart({ afcManagers, nfcManagers, afcSeas
   };
 
   return (
-    <div data-mode={exportTheme} data-scheme={exportScheme} className="material-surface bg-[var(--surface)]/60 backdrop-blur-md border border-[var(--border)]/80 rounded-xl p-5">
-      <div className="flex flex-col items-start gap-2 mb-3 sm:flex-row sm:items-center sm:justify-between">
-        <p
-          className="min-w-0 tracking-wide text-base text-[var(--text)]"
-          style={{ fontFamily: SERIF_FONT, fontWeight: 700 }}
-        >
-          Week {week} Scores
-          <span className="ml-2 text-xs font-bold uppercase tracking-wide text-[var(--proj)]">{reportCard ? "Final" : scoreTypeLabel}</span>
-        </p>
-        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:justify-end">
-          {focusManager && (
-            <button
-              type="button"
-              onClick={() => setShowEveryoneElse(v => !v)}
-              aria-pressed={showEveryoneElse}
-              title="Include or hide the rest of the league in this chart and its exports"
-              className="text-xs font-semibold px-3 py-2 rounded-lg text-[var(--text2)] hover:text-[var(--text)] bg-[var(--surface2)] transition-colors duration-150"
-            >
-              {showEveryoneElse ? "Just my matchups" : "Show everyone"}
-            </button>
-          )}
-          <ExportControls
-            theme={exportTheme}
-            onThemeChange={setExportTheme}
-            onCopy={copyPng}
-            onDownload={downloadPng}
-            exporting={exporting}
-            copyState={copyState}
-            downloadState={downloadState}
-          />
-        </div>
-      </div>
+    <div data-mode={exportTheme} data-scheme={exportScheme} className="material-surface bg-[var(--surface)]/60 backdrop-blur-md border border-[var(--border)]/80 rounded-xl">
+      <CardHeader title={`Week ${week} scores`} meta={reportCard ? "Final" : scoreTypeLabel}>
+        {focusManager && (
+          <button
+            type="button"
+            onClick={() => setShowEveryoneElse(v => !v)}
+            aria-pressed={showEveryoneElse}
+            title="Include or hide the rest of the league in this chart and its exports"
+            className="ctl-chip"
+          >
+            Everyone else
+          </button>
+        )}
+        <ExportControls
+          theme={exportTheme}
+          onThemeChange={setExportTheme}
+          onCopy={copyPng}
+          onDownload={downloadPng}
+          exporting={exporting}
+          copyState={copyState}
+          downloadState={downloadState}
+        />
+      </CardHeader>
+      <div className="p-3 sm:p-4">
       <ScrollCue fadeVar="--surface">
         <svg
           ref={svgRef} viewBox={`0 0 ${width} ${HEIGHT}`} role="img" aria-label={`Week ${week} scores by team`}
@@ -777,7 +770,7 @@ export default function WeeklyScoresBarChart({ afcManagers, nfcManagers, afcSeas
 
           {sectionGuide && (
             <g pointerEvents="none">
-              <text x={sectionGuide.focusCenterX} y={14} textAnchor="middle" fontSize={10} fontWeight={800} letterSpacing="0.08em" fill="var(--text2)">
+              <text x={sectionGuide.focusCenterX} y={14} textAnchor="middle" fontSize={11} fontWeight={800} letterSpacing="0.08em" fill="var(--text2)">
                 YOU VS YOUR OPPONENTS
               </text>
               <line
@@ -785,7 +778,7 @@ export default function WeeklyScoresBarChart({ afcManagers, nfcManagers, afcSeas
                 y1={22} y2={MARGIN.top + plotH}
                 stroke="var(--border2)" strokeWidth={2} strokeDasharray="7 6" opacity={0.9}
               />
-              <text x={sectionGuide.restCenterX} y={14} textAnchor="middle" fontSize={10} fontWeight={800} letterSpacing="0.08em" fill="var(--muted)">
+              <text x={sectionGuide.restCenterX} y={14} textAnchor="middle" fontSize={11} fontWeight={800} letterSpacing="0.08em" fill="var(--muted)">
                 EVERYONE ELSE
               </text>
             </g>
@@ -797,7 +790,7 @@ export default function WeeklyScoresBarChart({ afcManagers, nfcManagers, afcSeas
             <g opacity={focusManager ? 0.45 : 0.9} pointerEvents="none">
               <line x1={MARGIN.left} x2={width - MARGIN.right} y1={yFor(leagueMedian)} y2={yFor(leagueMedian)} stroke="var(--muted)" strokeWidth={2} strokeDasharray="7 5" />
               <text x={width - MARGIN.right + 8} y={yFor(leagueMedian)} dominantBaseline="middle" fontSize={12} fontWeight={700} fill="var(--muted)">
-                Median {leagueMedian.toFixed(1)}
+                Median {leagueMedian.toFixed(2)}
               </text>
             </g>
           )}
@@ -907,7 +900,7 @@ export default function WeeklyScoresBarChart({ afcManagers, nfcManagers, afcSeas
                           <text x={scx} y={sy - 15} textAnchor="middle" fontSize={11} fontWeight={800} fill="var(--text)">
                             {s.value.toFixed(2)}
                           </text>
-                          <text x={scx} y={sy - 4} textAnchor="middle" fontSize={8} fontWeight={800} fill={labelColorForSeries(s)}>
+                          <text x={scx} y={sy - 4} textAnchor="middle" fontSize={11} fontWeight={800} fill={labelColorForSeries(s)}>
                             {s.label}
                           </text>
                         </>
@@ -925,7 +918,7 @@ export default function WeeklyScoresBarChart({ afcManagers, nfcManagers, afcSeas
                   <g pointerEvents="none">
                     <rect x={b.x + barW / 2 - 23} y={yFor(b.actualScore) + 4} width={46} height={19} rx={9.5} style={{ fill: `color-mix(in srgb, ${color} 55%, black)` }} />
                     <text x={b.x + barW / 2} y={yFor(b.actualScore) + 18} textAnchor="middle" fontSize={13} fontWeight={800} fill="#fff">
-                      {b.actualScore.toFixed(1)}
+                      {b.actualScore.toFixed(2)}
                     </text>
                   </g>
                 )}
@@ -967,7 +960,7 @@ export default function WeeklyScoresBarChart({ afcManagers, nfcManagers, afcSeas
                   style={{ cursor: 'pointer' }}
                 >
                   <tspan x={b.x + barW / 2} fontSize={13}>{visibleName}</tspan>
-                  {secondaryName && <tspan x={b.x + barW / 2} dy="14" fontSize={10} fontWeight={600} fill="var(--muted)">({secondaryName})</tspan>}
+                  {secondaryName && <tspan x={b.x + barW / 2} dy="14" fontSize={11} fontWeight={600} fill="var(--muted)">({secondaryName})</tspan>}
                 </text>
                 <title>
                   {graphName(b.manager, b.conf)} ({b.conf}):
@@ -984,7 +977,7 @@ export default function WeeklyScoresBarChart({ afcManagers, nfcManagers, afcSeas
         </svg>
       </ScrollCue>
 
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 mt-3 text-xs font-semibold">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 mt-2 text-xs font-semibold">
         {legendItems.map(item => (
           <span key={item.label} className="flex items-center gap-1.5">
             <span className="w-3 h-3 rounded-sm" style={{ backgroundColor: item.color }} /> {item.label}
@@ -995,6 +988,7 @@ export default function WeeklyScoresBarChart({ afcManagers, nfcManagers, afcSeas
             <span className={`w-3.5 ${item.tick ? 'border-t-[3px]' : 'border-t-2 border-dashed'}`} style={{ borderColor: item.color }} /> {item.label}
           </span>
         ))}
+      </div>
       </div>
     </div>
   );

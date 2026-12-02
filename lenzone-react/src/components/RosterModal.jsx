@@ -3,7 +3,6 @@ import { X } from 'lucide-react';
 import { useRosterModal } from '../context/RosterModalContext';
 import { useTeamLogo } from '../context/TeamLogoContext';
 import { Zoomable } from '../context/ImageLightboxContext';
-import { CONF_STYLES } from '../lib/theme';
 import RosterList from './RosterList';
 import { scoringFieldFor } from '../lib/players';
 import { useEscapeKey } from './shared';
@@ -37,37 +36,36 @@ export default function RosterModal({ afcData, nfcData, afcSeason, nfcSeason, pl
   const secondaryName = nameDisplayMode === 'managers' ? target.manager : realName;
 
   return (
-    <div className="fixed inset-0 bg-[var(--bg)]/80 backdrop-blur-sm flex items-center justify-center p-4" style={{ zIndex: z }} onClick={closeRoster}>
+    <div className="fixed inset-0 bg-[var(--bg)]/80 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4" style={{ zIndex: z }} onClick={closeRoster}>
       <div
-        className="bg-[var(--surface)]/95 border border-[var(--border)]/80 rounded-xl p-6 w-full max-w-md shadow-2xl relative max-h-[80vh] overflow-y-auto scroll-thin"
+        className="bg-[var(--surface)] border border-[var(--border)] rounded-t-xl sm:rounded-xl w-full sm:max-w-md shadow-2xl max-h-[88vh] sm:max-h-[80vh] flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
         aria-label={`${primaryName} roster`}
       >
-        <button onClick={closeRoster} aria-label="Close" className="absolute top-2 right-2 p-2 rounded-lg text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--surface2)]">
-          <X className="w-5 h-5" />
-        </button>
-        <div className="flex items-center gap-3 mb-4 pr-8">
+        <div className="flex items-center gap-2.5 border-b border-[var(--border)] px-3 py-2 sm:px-4 shrink-0">
           {logoUrl && (
-            <Zoomable src={logoUrl} alt={target.manager} className="w-16 h-16 shrink-0 rounded-full object-cover border-2 border-[var(--border)]" />
+            <Zoomable src={logoUrl} alt={target.manager} className="w-10 h-10 shrink-0 rounded-full object-cover border border-[var(--border)]" />
           )}
-          <div className="min-w-0">
-            <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${CONF_STYLES[target.conf].badge}`}>{target.conf}</span>
-            <h2 className="font-display text-xl font-bold text-[var(--text)] truncate">{primaryName}</h2>
-            {secondaryName && <p className="text-xs text-[var(--muted)] truncate">{secondaryName}</p>}
+          <div className="min-w-0 flex-1">
+            <h2 className="font-display text-lg font-bold leading-tight text-[var(--text)] truncate">{primaryName}</h2>
+            <p className="text-xs text-[var(--muted)] truncate">{[target.conf, secondaryName, `Week ${selectedWeek}`].filter(Boolean).join(' · ')}</p>
           </div>
-          <span className="text-[10px] text-[var(--muted)] ml-auto shrink-0">Week {selectedWeek}</span>
+          <button onClick={closeRoster} aria-label="Close" className="grid h-10 w-10 shrink-0 place-items-center rounded-lg text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--surface2)]">
+            <X className="w-5 h-5" />
+          </button>
         </div>
-
-        {!roster && <p className="text-sm text-[var(--muted)] italic">No live roster data available for this team yet.</p>}
-        {roster && (
-          <RosterList
-            roster={roster} startingSlots={confData.startingSlots || []} irSlotCount={confData.irSlotCount || 0} playersDB={playersDB}
-            weekProjections={weekProjections} scoringSettings={confData.scoringSettings} fallbackField={fallbackField} playersPoints={playersPoints}
-            byTeamWeek={byTeamWeek} week={selectedWeek}
-          />
-        )}
+        <div className="overflow-y-auto scroll-thin p-3 sm:p-4">
+          {!roster && <p className="text-sm text-[var(--muted)]">No live roster data available for this team yet.</p>}
+          {roster && (
+            <RosterList
+              roster={roster} startingSlots={confData.startingSlots || []} irSlotCount={confData.irSlotCount || 0} playersDB={playersDB}
+              weekProjections={weekProjections} scoringSettings={confData.scoringSettings} fallbackField={fallbackField} playersPoints={playersPoints}
+              byTeamWeek={byTeamWeek} week={selectedWeek}
+            />
+          )}
+        </div>
       </div>
     </div>
   );

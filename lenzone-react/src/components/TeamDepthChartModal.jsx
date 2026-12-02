@@ -77,33 +77,32 @@ export default function TeamDepthChartModal({ playersDB, afcOwners, nfcOwners, w
   if (!target) return null;
 
   return (
-    <div className="fixed inset-0 bg-[var(--bg)]/80 backdrop-blur-sm flex items-center justify-center p-4" style={{ zIndex: z }} onClick={closeTeamDepthChart}>
+    <div className="fixed inset-0 bg-[var(--bg)]/80 backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4" style={{ zIndex: z }} onClick={closeTeamDepthChart}>
       <div
-        className="bg-[var(--surface)]/95 border border-[var(--border)]/80 rounded-xl p-6 w-full max-w-lg shadow-2xl relative max-h-[80vh] overflow-y-auto scroll-thin"
+        className="bg-[var(--surface)] border border-[var(--border)] rounded-t-xl sm:rounded-xl w-full sm:max-w-lg shadow-2xl max-h-[90vh] sm:max-h-[80vh] flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
         aria-label={`${nflTeamName(target)} depth chart`}
       >
-        <button onClick={closeTeamDepthChart} aria-label="Close" className="absolute top-3 right-3 text-[var(--muted)] hover:text-[var(--text)]">
-          <X className="w-4 h-4" />
-        </button>
-        <div className="flex items-center gap-3 mb-4">
-          <Zoomable src={nflTeamLogoUrl(target)} alt={target} className="w-14 h-14 object-contain shrink-0" onError={(e) => { e.target.style.display = 'none'; }} />
-          <div className="min-w-0">
-            <h2 className="font-display text-xl font-bold text-[var(--text)] truncate">{nflTeamName(target)}</h2>
-            <p className="text-[10px] text-[var(--muted)]">Depth chart &middot; Week {selectedWeek} projections</p>
+        <div className="flex items-center gap-2.5 border-b border-[var(--border)] px-3 py-2 sm:px-4 shrink-0">
+          <Zoomable src={nflTeamLogoUrl(target)} alt={target} className="w-10 h-10 object-contain shrink-0" onError={(e) => { e.target.style.display = 'none'; }} />
+          <div className="min-w-0 flex-1">
+            <h2 className="font-display text-lg font-bold leading-tight text-[var(--text)] truncate">{nflTeamName(target)}</h2>
+            <p
+              className="text-xs text-[var(--muted)] truncate"
+              title="Only positions this league drafts (QB/RB/WR/TE/K/DEF). Depth order comes from Sleeper; players without one on file are listed alphabetically."
+            >Depth chart &middot; Week {selectedWeek} projections</p>
           </div>
+          <button onClick={closeTeamDepthChart} aria-label="Close" className="grid h-10 w-10 shrink-0 place-items-center rounded-lg text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--surface2)]">
+            <X className="w-5 h-5" />
+          </button>
         </div>
 
-        <p className="text-[10px] text-[var(--muted)] italic mb-3">
-          Only positions this league actually drafts (QB/RB/WR/TE/K/DEF). Depth order comes straight from Sleeper -- some players don't have one on file, so those are just listed alphabetically instead of a guessed order.
-        </p>
-
-        <div className="space-y-4">
+        <div className="space-y-3 overflow-y-auto scroll-thin p-3 sm:p-4">
           {groups.map(({ position, players }) => (
             <div key={position}>
-              <p className="tracking-wider text-[10px] uppercase font-semibold text-[var(--muted)] mb-1.5">{position}</p>
+              <p className="tracking-wider text-[11px] uppercase font-semibold text-[var(--muted)] mb-1.5">{position}</p>
               <div className="space-y-1">
                 {players.map((p, i) => {
                   const name = `${p.first_name || ''} ${p.last_name || ''}`.trim() || p.id;
@@ -122,30 +121,30 @@ export default function TeamDepthChartModal({ playersDB, afcOwners, nfcOwners, w
                       </button>
                       <PositionBadge position={p.position} />
                       <InjuryBadge status={p.injury_status} />
-                      <div className="ml-auto flex flex-col items-end gap-0.5 shrink-0 max-w-[45%]">
+                      <div className="ml-auto flex flex-col items-end gap-0.5 shrink-0 max-w-[45%] text-[11px]">
                         {afcOwner ? (
                           <button
                             type="button"
                             onClick={() => openRoster(afcOwner, 'AFC')}
-                            className={`text-[10px] font-semibold truncate max-w-full hover:brightness-125 ${CONF_STYLES.AFC.text}`}
+                            className={`text-[11px] font-semibold truncate max-w-full hover:brightness-125 ${CONF_STYLES.AFC.text}`}
                             title={`${afcOwner} (AFC)`}
                           >
                             AFC &middot; {afcOwner}
                           </button>
                         ) : (
-                          <span className="text-[10px] text-[var(--muted)] italic">AFC &middot; Unowned</span>
+                          <span className="text-[11px] text-[var(--muted)]">AFC &middot; Unowned</span>
                         )}
                         {nfcOwner ? (
                           <button
                             type="button"
                             onClick={() => openRoster(nfcOwner, 'NFC')}
-                            className={`text-[10px] font-semibold truncate max-w-full hover:brightness-125 ${CONF_STYLES.NFC.text}`}
+                            className={`text-[11px] font-semibold truncate max-w-full hover:brightness-125 ${CONF_STYLES.NFC.text}`}
                             title={`${nfcOwner} (NFC)`}
                           >
                             NFC &middot; {nfcOwner}
                           </button>
                         ) : (
-                          <span className="text-[10px] text-[var(--muted)] italic">NFC &middot; Unowned</span>
+                          <span className="text-[11px] text-[var(--muted)]">NFC &middot; Unowned</span>
                         )}
                       </div>
                       <span className="text-xs font-mono text-[var(--proj)] shrink-0 w-12 text-right">
@@ -158,8 +157,9 @@ export default function TeamDepthChartModal({ playersDB, afcOwners, nfcOwners, w
             </div>
           ))}
           {groups.length === 0 && (
-            <p className="text-sm text-[var(--muted)] italic">No roster data available for this team.</p>
+            <p className="text-sm text-[var(--muted)]">No roster data available for this team.</p>
           )}
+          <p className="text-[11px] text-[var(--muted)]">Only the positions this league drafts. Depth order is from Sleeper; players without one are listed A to Z.</p>
         </div>
       </div>
     </div>

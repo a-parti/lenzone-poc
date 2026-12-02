@@ -7,6 +7,8 @@ import { useNameDisplay } from '../context/NameDisplayContext';
 import lenzoneLogoRing from '../assets/lenzone-logo-ring.png';
 import lenzoneLogoBall from '../assets/lenzone-logo-ball.png';
 import ExportControls from './ExportControls';
+import { CardHeader } from './ui';
+import Abbr from './Abbr';
 import ScrollCue, { useNarrowScreen } from './ScrollCue';
 import useModuleExportTheme from '../hooks/useModuleExportTheme';
 
@@ -18,14 +20,14 @@ const HEIGHT = 420;
 // (textAnchor="end" + a negative rotation), same reasoning as WeeklyScoresBarChart's own left
 // margin -- 56px was only ever enough for the y-axis ticks/label, nowhere near enough room for the
 // league's longest team name (e.g. "Justhereforthegroupchat") to swing left without clipping.
-const MARGIN_BASE = { top: 64, right: 58, bottom: 190, left: 185 };
+const MARGIN_BASE = { top: 64, right: 30, bottom: 190, left: 185 };
 // On a phone the 185px left gutter would eat most of the visible width, so it shrinks there.
 const MARGIN_NARROW_LEFT = 120;
 // PF owns the horizontal footprint: higher PF average literally gets a wider bar and a larger
 // x-axis slot. Each bar still has enough minimum width for a clear team badge.
 const BAR_GAP = 12;
-const PF_BAR_MIN_W = 58;
-const PF_BAR_MAX_W = 108;
+const PF_BAR_MIN_W = 54;
+const PF_BAR_MAX_W = 98;
 const GROUP_GAP = 30;
 const LOGO_MIN_SIZE = 18;
 const LOGO_MAX_SIZE = 68;
@@ -69,8 +71,9 @@ function niceTicks(max, targetCount = 5) {
 export default function StandingsBarChart({ afcStandings, nfcStandings, confFilter, logoMap, mode = "segregated", headerExtra = null }) {
   const [hovered, setHovered] = useState(null);
   const narrow = useNarrowScreen();
-  const MARGIN = narrow ? { ...MARGIN_BASE, left: MARGIN_NARROW_LEFT } : MARGIN_BASE;
-  const axisLabelX = MARGIN.left - 35;
+  // The left gutter is re-fitted below to what the first rotated team names really need.
+  let MARGIN = narrow ? { ...MARGIN_BASE, left: MARGIN_NARROW_LEFT } : MARGIN_BASE;
+  let axisLabelX = MARGIN.left - 35;
   const { mode: nameMode, displayName, managerName } = useNameDisplay();
   const graphName = (manager, conf) => {
     const primary = displayName(manager, conf);
@@ -126,6 +129,27 @@ export default function StandingsBarChart({ afcStandings, nfcStandings, confFilt
     });
     groupSpans.push({ conf: group.conf, startX, endX: x - BAR_GAP });
   });
+
+  // Fit the left gutter to the longest rotated name that swings out past the first bars (about
+  // 7.4px per character at 14px, tilted 40 degrees), instead of always reserving the worst case --
+  // a roomier plot means the chart fits a laptop without scrolling more often.
+  {
+    let need = 0;
+    bars.forEach(b => {
+      const primary = displayName(b.manager, b.conf).length * 7.4;
+      const secondary = nameMode === 'teams' ? (managerName(b.manager, b.conf) || '').length * 5.8 : 0;
+      need = Math.max(need, Math.max(primary, secondary) * 0.766 - (b.x - MARGIN.left + b.barWidth / 2));
+    });
+    const left = Math.round(Math.max(narrow ? 64 : 76, Math.min(MARGIN.left, need + 14)));
+    const shift = left - MARGIN.left;
+    if (shift !== 0) {
+      bars.forEach(b => { b.x += shift; });
+      groupSpans.forEach(g => { g.startX += shift; g.endX += shift; });
+      x += shift;
+      MARGIN = { ...MARGIN, left };
+      axisLabelX = left - 35;
+    }
+  }
 
   const plotW = x - BAR_GAP - MARGIN.left;
   const width = MARGIN.left + MARGIN.right + plotW;
@@ -398,26 +422,22 @@ export default function StandingsBarChart({ afcStandings, nfcStandings, confFilt
   };
 
   return (
-    <div data-mode={exportTheme} data-scheme={exportScheme} className="material-surface bg-[var(--surface)]/60 backdrop-blur-md border border-[var(--border)]/80 rounded-xl p-5">
-      <div className="flex items-center justify-between mb-3 flex-wrap gap-2">
-        <p className="tracking-wide text-base text-[var(--text)]" style={{ fontFamily: SERIF_FONT, fontWeight: 700 }}>
-          {chartTitle}
-        </p>
-        <div className="flex flex-wrap items-center gap-2">
-          {headerExtra}
-          <ExportControls
-            theme={exportTheme}
-            onThemeChange={setExportTheme}
-            onCopy={copyPng}
-            onDownload={downloadPng}
-            exporting={exporting}
-            copyState={copyState}
-            downloadState={downloadState}
-          />
-        </div>
-      </div>
-      <p className="text-xs text-[var(--muted)] -mt-1 mb-3">
-        Height = {PTS_LABEL} · Width = points per game
+    <div data-mode={exportTheme} data-scheme={exportScheme} className="material-surface bg-[var(--surface)]/60 backdrop-blur-md border border-[var(--border)]/80 rounded-xl overflow-hidden">
+      <CardHeader title={mode === "combined" ? "League Points chart" : `${confFilter} League Points chart`}>
+        {headerExtra}
+        <ExportControls
+          theme={exportTheme}
+          onThemeChange={setExportTheme}
+          onCopy={copyPng}
+          onDownload={downloadPng}
+          exporting={exporting}
+          copyState={copyState}
+          downloadState={downloadState}
+        />
+      </CardHeader>
+      <div className="p-3 sm:p-4">
+      <p className="text-xs text-[var(--text2)] mb-1">
+        Height = <Abbr term="LP" /> · width and small number = <Abbr term="PF" /> per game · tap a bar for the roster
       </p>
       <ScrollCue fadeVar="--surface">
         <svg
@@ -463,7 +483,7 @@ export default function StandingsBarChart({ afcStandings, nfcStandings, confFilt
                 x1={cutoff.x} x2={cutoff.x} y1={MARGIN.top - 5} y2={MARGIN.top + plotH}
                 stroke="var(--muted)" strokeWidth={2} strokeDasharray="6 5" opacity={0.9}
               />
-              <text x={cutoff.x} y={playoffCutoffLabelY} textAnchor="middle" fontSize={10} fontWeight={800} letterSpacing="0.06em" fill="var(--muted)">
+              <text x={cutoff.x} y={playoffCutoffLabelY} textAnchor="middle" fontSize={11} fontWeight={800} letterSpacing="0.06em" fill="var(--muted)">
                 TOP 5
               </text>
             </g>
@@ -531,7 +551,7 @@ export default function StandingsBarChart({ afcStandings, nfcStandings, confFilt
                   </>
                 )}
                 {isWildcard && (
-                  <text x={cx} y={standingsY - 36} textAnchor="middle" fontSize={10} fontWeight={900} letterSpacing="0.05em" fill={WILDCARD_COLOR}>
+                  <text x={cx} y={standingsY - 36} textAnchor="middle" fontSize={11} fontWeight={900} letterSpacing="0.05em" fill={WILDCARD_COLOR}>
                     WILD CARD
                   </text>
                 )}
@@ -554,22 +574,23 @@ export default function StandingsBarChart({ afcStandings, nfcStandings, confFilt
                   <tspan x={cx} fontSize={14} fontWeight={600} fill="var(--text2)">{visibleName}</tspan>
                   {secondaryName && <tspan x={cx} dy="14" fontSize={11} fontWeight={600} fill="var(--muted)">({secondaryName})</tspan>}
                 </text>
-                <title>#{b.rank} {graphName(b.manager, b.conf)}{b.conf ? ` (${b.conf})` : ''} -- {formatTick(b.totalPts || 0)} {PTS_LABEL}, {(b.pfAvg || 0).toFixed(2)} PF/game{isWildcard ? ' -- wild card' : ''}</title>
+                <title>#{b.rank} {graphName(b.manager, b.conf)}{b.conf ? ` (${b.conf})` : ''} -- {formatTick(b.totalPts || 0)} {PTS_LABEL}, {(b.pfAvg || 0).toFixed(1)} Points For (PF) per game{isWildcard ? ' -- wild card' : ''}</title>
               </g>
             );
           })}
 
         </svg>
       </ScrollCue>
-      <div className="flex items-center flex-wrap gap-4 mt-3 text-xs font-semibold">
+      <div className="flex items-center flex-wrap gap-x-4 gap-y-1 mt-1 text-xs font-semibold">
         <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded-sm" style={{ backgroundColor: AFC_COLOR }} /> AFC</span>
         <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded-sm" style={{ backgroundColor: NFC_COLOR }} /> NFC</span>
         {playoffCutoffs.length > 0 && <span className="flex items-center gap-1.5"><span className="w-4 border-t-2 border-dashed border-[var(--muted)]" /> Top 5 make the playoffs</span>}
         {wildcardManagers.size > 0 && (
           <span className="flex items-center gap-1.5">
-            <span className="w-3 h-3 rounded-sm border-2 border-dashed" style={{ borderColor: WILDCARD_COLOR }} /> Wild card (best PF outside top 5)
+            <span className="w-3 h-3 rounded-sm border-2 border-dashed" style={{ borderColor: WILDCARD_COLOR }} /> Wild card (best <Abbr term="PF" /> outside top 5)
           </span>
         )}
+      </div>
       </div>
     </div>
   );

@@ -3,7 +3,8 @@ import { useTeamLogo } from '../context/TeamLogoContext';
 import { Zoomable } from '../context/ImageLightboxContext';
 import MyMatchups from './MyMatchups';
 import YourPlayerNews from './YourPlayerNews';
-import { STANDINGS_PTS } from '../lib/terms';
+import Abbr from './Abbr';
+import { WeekStepper, useWeekSwipe } from './ui';
 
 // "Won both · +3 LP" once both of your games are final; nothing while either is still to be decided.
 // An in-conference game is worth 2 LP, a cross-conference game 1 (half for a tie).
@@ -18,43 +19,52 @@ function summarizeWeek(intra, inter) {
   });
   const both = games.length === 2;
   const record = both && wins === 2 ? "Won both" : both && losses === 2 ? "Lost both" : `${wins}-${losses}${wins + losses < games.length ? "-1" : ""}`;
-  return `${record} · +${lp} ${STANDINGS_PTS.short}`;
+  return <>{record} · +{lp} <Abbr term="LP" /></>;
 }
 
 // My Week is just you: your two games (scoreboards and head-to-head lineups), with news on your
 // players folded away underneath. League-wide awards and charts live on Matchups and Standings.
 export default function CurrentWeekView({
-  onGoToMatchup, selectedWeek, onSelectWeek, currentNflWeek, seasonWeeks,
+  onGoToMatchup, selectedWeek, onSelectWeek, currentNflWeek, seasonWeeks, playoffWeeks = null, playoff = null,
   myTeamManager, myTeamIntra, myTeamInter, myTeamConf,
   playersDB, weekProjections, byTeamWeek, afcSlots, nfcSlots, standingByManager,
   myPlayerNotes, myPlayerHeadlines, onRefreshPlayerNews
 }) {
   const logoUrl = useTeamLogo(myTeamManager);
-  const weekResult = summarizeWeek(myTeamIntra, myTeamInter);
+  // Playoff weeks have no LP: `playoff` is { label, empty } for the team's one bracket game this week.
+  const weekResult = playoff ? null : summarizeWeek(myTeamIntra, myTeamInter);
+  const lastWeek = playoffWeeks?.length ? Math.max(seasonWeeks, ...playoffWeeks) : seasonWeeks;
+  const swipe = useWeekSwipe(
+    () => selectedWeek > 1 && onSelectWeek(selectedWeek - 1),
+    () => selectedWeek < lastWeek && onSelectWeek(selectedWeek + 1)
+  );
 
   return (
-    <div className="space-y-4 max-w-7xl mx-auto w-full">
+    <div className="space-y-4 max-w-7xl mx-auto w-full" {...swipe}>
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0" style={{ perspective: '500px' }}>
           {myTeamManager && logoUrl && (
-            <Zoomable key={myTeamManager} src={logoUrl} alt={myTeamManager} className="coin-flip w-12 h-12 rounded-full object-cover border-2 border-[var(--accent)]/60 shrink-0" />
+            <Zoomable key={myTeamManager} src={logoUrl} alt={myTeamManager} className="coin-flip w-8 h-8 rounded-full object-cover border border-[var(--accent)]/60 shrink-0" />
           )}
           <div className="min-w-0">
-            <h2 className="tracking-wider text-xs uppercase font-semibold text-[var(--muted)]">Your Matchups</h2>
-            {weekResult && <p className="text-sm font-bold text-[var(--text)] whitespace-nowrap">{weekResult}</p>}
+            <h2 className="sr-only">Your matchups</h2>
+            {weekResult
+              ? <p className="text-sm font-bold text-[var(--text)] whitespace-nowrap">{weekResult}</p>
+              : myTeamManager && <p className="hidden sm:block text-sm font-semibold text-[var(--text2)] whitespace-nowrap">{playoff ? 'Your playoff game' : 'Your two games'}</p>}
           </div>
         </div>
-        <select
-          id="my-week-select"
-          aria-label="Week"
-          value={selectedWeek}
-          onChange={(e) => onSelectWeek(Number(e.target.value))}
-          className="bg-[var(--bg)] border border-[var(--border)]/80 text-sm font-bold rounded-lg px-3 py-2 text-[var(--text)] shrink-0"
-        >
-          {Array.from({ length: seasonWeeks }, (_, i) => i + 1).map(w => (
-            <option key={w} value={w}>Week {w}{w === currentNflWeek ? " (now)" : ""}</option>
-          ))}
-        </select>
+        <div className="flex items-center gap-3 shrink-0">
+        {myTeamManager && (
+          <button
+            type="button"
+            onClick={() => onGoToMatchup(myTeamManager)}
+            className="hidden sm:block text-sm font-semibold text-[var(--accent)] hover:text-[var(--accent-ink)] min-h-[40px] px-1"
+          >
+            All matchups &rarr;
+          </button>
+        )}
+        <WeekStepper week={selectedWeek} weeks={seasonWeeks} onChange={onSelectWeek} current={currentNflWeek} ariaLabel="Week" playoffWeeks={playoffWeeks} />
+        </div>
       </div>
 
       {myTeamManager ? (
@@ -62,19 +72,10 @@ export default function CurrentWeekView({
           <MyMatchups
             manager={myTeamManager} conf={myTeamConf} intra={myTeamIntra} inter={myTeamInter}
             afcSlots={afcSlots} nfcSlots={nfcSlots} standings={standingByManager} playersDB={playersDB}
-            weekProjections={weekProjections} byTeamWeek={byTeamWeek} week={selectedWeek}
+            weekProjections={weekProjections} byTeamWeek={byTeamWeek} week={selectedWeek} playoff={playoff}
           />
-          <div className="flex justify-end">
-            <button
-              type="button"
-              onClick={() => onGoToMatchup(myTeamManager)}
-              className="text-sm font-semibold text-[var(--accent)] hover:text-[var(--accent-ink)]"
-            >
-              See every matchup &rarr;
-            </button>
-          </div>
           <details className="group">
-            <summary className="cursor-pointer list-none flex items-center justify-between gap-2 bg-[var(--surface)] border border-[var(--border)] rounded-xl px-4 py-3 text-sm font-bold shadow-sm">
+            <summary className="cursor-pointer list-none flex items-center justify-between gap-2 bg-[var(--surface)] border border-[var(--border)] rounded-xl px-4 py-3 text-sm font-bold shadow-sm min-h-[44px]">
               News on your players
               <span className="text-xs font-semibold text-[var(--muted)] group-open:hidden">Show</span>
               <span className="text-xs font-semibold text-[var(--muted)] hidden group-open:inline">Hide</span>
@@ -85,6 +86,13 @@ export default function CurrentWeekView({
               />
             </div>
           </details>
+          <button
+            type="button"
+            onClick={() => onGoToMatchup(myTeamManager)}
+            className="sm:hidden w-full text-sm font-semibold text-[var(--accent)] hover:text-[var(--accent-ink)] min-h-[40px]"
+          >
+            See every matchup &rarr;
+          </button>
         </>
       ) : (
         <div className="bg-[var(--surface)]/60 border border-[var(--border)] rounded-xl p-4 text-sm text-[var(--text2)]">

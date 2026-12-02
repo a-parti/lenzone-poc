@@ -2,7 +2,7 @@ import React from 'react';
 import { useMatchupPreview } from '../context/MatchupPreviewContext';
 import { useNameDisplay } from '../context/NameDisplayContext';
 import { CONF_STYLES } from '../lib/theme';
-import { STANDINGS_PTS } from '../lib/terms';
+import Abbr from './Abbr';
 import TeamMiniLogo from './TeamMiniLogo';
 
 // The week at a glance, one row per team: its one score, and how that score did in both of its
@@ -27,22 +27,26 @@ function opponentIn(pairs, manager) {
 // live, the badge outline and the opponent's score show who's ahead right now.
 function GameChip({ label, opponent, conf, result, myScore, opp }) {
   const { displayName } = useNameDisplay();
-  if (!opponent) return <span className="flex-1 min-w-0 text-xs text-[var(--muted)] italic">No {label} game</span>;
+  const short = label === 'In-conference' ? 'In-conf' : 'Cross-conf';
+  if (!opponent) return <span className="flex-1 min-w-0 text-xs text-[var(--muted)] italic">No {short} game</span>;
   const oppScore = opp?.score;
   const comparable = !result && myScore != null && oppScore != null && opp?.state !== 'proj';
   const lead = comparable ? (myScore > oppScore ? 'ahead' : myScore < oppScore ? 'behind' : 'tied') : null;
   const leadRing = lead === 'ahead' ? 'border-[var(--pos)] text-[var(--pos)]' : lead === 'behind' ? 'border-[var(--neg)] text-[var(--neg)]' : 'border-[var(--border2)] text-[var(--muted)]';
   const oppColor = opp?.state === 'proj' ? 'text-[var(--proj)]' : opp?.state === 'live' ? 'text-[var(--live)]' : 'text-[var(--text2)]';
-  const scoreText = oppScore != null ? oppScore.toFixed(opp?.state === 'proj' ? 1 : 2) : null;
+  const scoreText = oppScore != null ? oppScore.toFixed(2) : null;
   return (
     <span className="flex-1 min-w-0 flex items-center gap-1.5 text-xs sm:text-[13px] text-[var(--text2)]"
       title={`${label}: vs ${displayName(opponent, conf)}${scoreText ? ` (${opp.state === 'proj' ? 'projected ' : opp.state === 'live' ? 'so far ' : ''}${scoreText})` : ''}${lead ? ` · ${lead === 'tied' ? 'tied' : `${lead} right now`}` : ''}`}>
-      <span className={`w-5 h-5 shrink-0 grid place-items-center rounded text-[11px] font-black ${result ? BADGE[result] : `border ${leadRing}`}`}>
-        {result || (label === 'In-conference' ? 'IN' : 'X')}
+      <span className="flex shrink-0 items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-[var(--muted)]">
+        {result && <span className={`px-1.5 rounded text-[11px] font-black ${BADGE[result]}`}>{result}</span>}
+        <span className={`${!result && lead ? leadRing.split(' ')[1] : ''}`}>{short === 'In-conf' ? 'In' : 'Cross'}</span>
       </span>
-      <TeamMiniLogo manager={opponent} size={16} />
-      <span className="truncate min-w-0">{displayName(opponent, conf)}</span>
-      {scoreText && <span className={`shrink-0 font-mono text-[11px] sm:text-xs font-bold tabular-nums ${oppColor}`}>{scoreText}</span>}
+      <span className="flex items-center gap-1.5 min-w-0">
+        <TeamMiniLogo manager={opponent} size={16} />
+        <span className="truncate min-w-0">{displayName(opponent, conf)}</span>
+        {scoreText && <span className={`shrink-0 font-mono text-[11px] sm:text-xs font-bold tabular-nums ${oppColor}`}>{scoreText}</span>}
+      </span>
     </span>
   );
 }
@@ -54,7 +58,7 @@ function TeamRow({ team, rank, isMe, onOpen }) {
   return (
     <button
       type="button" onClick={onOpen}
-      className={`w-full text-left px-3 py-2.5 border-l-[3px] transition-colors duration-150 hover:bg-[var(--surface2)]/60 ${
+      className={`w-full text-left px-3 py-2 border-l-[3px] transition-colors duration-150 hover:bg-[var(--surface2)]/60 ${
         isMe ? 'border-l-[var(--accent)] bg-[var(--accent)]/10' : 'border-l-transparent'
       }`}
     >
@@ -64,16 +68,16 @@ function TeamRow({ team, rank, isMe, onOpen }) {
         <span className="flex-1 min-w-0 font-bold text-sm sm:text-[15px] text-[var(--text)] truncate">{displayName(manager, conf)}</span>
         <span className="shrink-0 text-right leading-tight">
           <span className={`block font-mono text-lg sm:text-xl font-extrabold tabular-nums ${scoreColor}`}>{score != null ? score.toFixed(2) : '--'}</span>
-          <span className={`block text-[10px] font-bold uppercase tracking-wide ${state === 'live' ? 'text-[var(--live)]' : state === 'proj' ? 'text-[var(--proj)]' : 'text-[var(--muted)]'}`}>
-            {state === 'final' ? 'Final' : state === 'live' ? (proj != null ? `Live · proj ${proj.toFixed(1)}` : 'Live') : 'Projected'}
+          <span className={`block text-[11px] font-bold uppercase tracking-wide ${state === 'live' ? 'text-[var(--live)]' : state === 'proj' ? 'text-[var(--proj)]' : 'text-[var(--muted)]'}`}>
+            {state === 'final' ? 'Final' : state === 'live' ? (proj != null ? `Live · proj ${proj.toFixed(2)}` : 'Live') : 'Projected'}
           </span>
         </span>
       </div>
-      <div className="flex items-center gap-2 sm:gap-3 mt-1.5 sm:pl-[3.25rem]">
+      <div className="flex flex-col sm:flex-row sm:items-center gap-0.5 sm:gap-3 mt-0.5 sm:pl-[3.25rem]">
         <GameChip label="In-conference" opponent={intra.opponent} conf={conf} result={intra.result} myScore={score} opp={intra.opp} />
         <GameChip label="Cross-conference" opponent={cross.opponent} conf={cross.conf} result={cross.result} myScore={score} opp={cross.opp} />
         {lp != null && (
-          <span className={`shrink-0 text-xs font-extrabold tabular-nums ${lp > 0 ? 'text-[var(--pos)]' : 'text-[var(--muted)]'}`}>+{lp} {STANDINGS_PTS.short}</span>
+          <span className={`shrink-0 text-xs font-extrabold tabular-nums ${lp > 0 ? 'text-[var(--pos)]' : 'text-[var(--muted)]'}`}>+{lp} <Abbr term="LP" /></span>
         )}
       </div>
     </button>
@@ -122,14 +126,12 @@ export default function WeekGames({ week, afcSeason, nfcSeason, crossPairs, proj
   const confs = ['AFC', 'NFC'].map(conf => ({ conf, teams: buildConf(conf) }));
 
   return (
-    <section className="space-y-3">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-        <h2 className="tracking-wider text-xs uppercase font-semibold text-[var(--muted)]">Week {week} at a glance</h2>
-        <p className="text-xs text-[var(--muted)]">
-          Each score plays two games: <span className="font-semibold text-[var(--text2)]">in-conference</span> (win = 2 {STANDINGS_PTS.short}),
-          then <span className="font-semibold text-[var(--text2)]">cross-conference</span> (win = 1). Tap a team for lineups.
-        </p>
-      </div>
+    <section className="space-y-2">
+      <h2 className="sr-only">Week {week} games</h2>
+      <p className="text-xs text-[var(--muted)]">
+        Each score plays two games: <span className="font-semibold text-[var(--text2)]">in-conf</span> (win = 2 <Abbr term="LP" />)
+        and <span className="font-semibold text-[var(--text2)]">cross-conf</span> (win = 1). Tap a team for lineups.
+      </p>
       {confs.every(c => c.teams.length === 0) ? (
         <p className="text-sm text-[var(--muted)] italic">No games scheduled for this week yet.</p>
       ) : (
@@ -138,9 +140,7 @@ export default function WeekGames({ week, afcSeason, nfcSeason, crossPairs, proj
             <div key={conf} className="rounded-xl border border-[var(--border)] bg-[var(--surface)] overflow-hidden">
               <div className="flex items-center justify-between gap-2 px-3 py-2 bg-[var(--surface2)] border-b border-[var(--border)]">
                 <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${CONF_STYLES[conf].badge}`}>{conf}</span>
-                <span className="text-[10px] uppercase tracking-wider font-semibold text-[var(--muted)]">
-                  {isFinal ? 'Final scores' : 'Highest score first'}
-                </span>
+                <span className="text-[11px] uppercase tracking-wider font-semibold text-[var(--muted)]">Highest score first</span>
               </div>
               <div className="divide-y divide-[var(--border)]/70">
                 {teams.map((team, i) => (

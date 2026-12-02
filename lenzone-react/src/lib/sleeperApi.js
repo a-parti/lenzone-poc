@@ -159,7 +159,9 @@ const SEASON_STAT_KEYS = [
   'pass_att', 'pass_cmp', 'pass_yd', 'pass_td', 'pass_int', 'pass_sack', 'pass_lng', 'pass_fd',
   'rush_att', 'rush_yd', 'rush_td', 'rush_lng', 'rush_fd',
   'rec_tgt', 'rec', 'rec_yd', 'rec_td', 'rec_lng', 'rec_fd',
-  'fum_lost', 'fgm', 'fga', 'fgm_lng', 'xpm', 'xpa',
+  'fum_lost', 'fgm', 'fga', 'fgm_lng', 'xpm', 'xpa', 'xpmiss', 'fgmiss',
+  'fgm_0_19', 'fgm_20_29', 'fgm_30_39', 'fgm_40_49', 'fgm_50_59', 'fgm_60p',
+  'fgmiss_0_19', 'fgmiss_20_29', 'fgmiss_30_39', 'fgmiss_40_49', 'fgmiss_50_59', 'fgmiss_60p',
   'sack', 'int', 'ff', 'fum_rec', 'def_td', 'def_st_td', 'safe', 'pts_allow', 'yds_allow', 'gp', 'off_snp', 'tm_off_snp'
 ];
 // `keys` adds extra stat keys on top of the base list (the keys the league's scoring settings use).

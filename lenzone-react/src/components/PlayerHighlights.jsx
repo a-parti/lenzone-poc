@@ -23,7 +23,7 @@ export function ActualVsProjected({ actual, projected, accent }) {
   return (
     <span className="flex flex-col leading-tight">
       {actual != null && <span className={`text-sm font-mono font-bold ${accent}`}>{actual.toFixed(2)} pts</span>}
-      {projected != null && <span className="text-[10px] font-mono text-[var(--proj)]">{projected.toFixed(2)} proj</span>}
+      {projected != null && <span className="text-[11px] font-mono tabular-nums text-[var(--proj)]">{projected.toFixed(2)} proj</span>}
     </span>
   );
 }
@@ -42,14 +42,14 @@ export function PlayerCard({ icon: Icon, label, entry, playersDB, value, accent,
       tabIndex={0}
       onClick={onClick}
       onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick?.(); } }}
-      className={`text-left bg-[var(--surface)]/60 backdrop-blur-md border border-[var(--border)]/80 rounded-xl p-4 hover:border-[var(--border2)] hover:scale-[1.01] transition-all duration-200 ${SWIPE_ITEM} cursor-pointer`}
+      className={`text-left bg-[var(--surface)] border border-[var(--border)] rounded-xl p-3 sm:p-4 hover:border-[var(--border2)] transition-colors ${SWIPE_ITEM} cursor-pointer`}
     >
       <div className="flex items-center gap-2 mb-2">
         <Icon className={`w-4 h-4 ${accent}`} />
-        <span className="tracking-wider text-[10px] uppercase font-semibold text-[var(--muted)]">{label}</span>
+        <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--muted)]">{label}</span>
       </div>
       <div className="flex items-center gap-2.5">
-        <PlayerAvatar playerId={entry.id} position={position} className="w-12 h-12" />
+        <PlayerAvatar playerId={entry.id} position={position} className="w-10 h-10" />
         <div className="min-w-0">
           {/* line-clamp-2 (not truncate) -- long player names shouldn't get chopped off with an
               ellipsis; wrapping to a second line reads better than losing part of the name. */}

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef, lazy, Suspense } from 'react';
-import { Trophy, Swords, Megaphone, RefreshCw, X, Activity, ListOrdered, Users, Calendar, Search, GitBranch, Copy, Check, Info, Sparkles } from 'lucide-react';
+import { Trophy, Swords, Megaphone, RefreshCw, X, Activity, ListOrdered, Users, Calendar, Search, GitBranch, Copy, Check, Info, Sparkles, ChartColumn } from 'lucide-react';
 import AnimatedLogo from './components/AnimatedLogo';
 import { CONF_STYLES } from './lib/theme';
 import {
@@ -23,12 +23,14 @@ import TeamDepthChartModal from './components/TeamDepthChartModal';
 import { TeamDepthChartProvider } from './context/TeamDepthChartContext';
 import TeamName from './components/TeamName';
 const SeasonGridTab = lazy(() => import('./components/SeasonGridTab'));
-import PlayoffsTab, { PLAYOFF_WEEKS } from './components/PlayoffsTab';
+import PlayoffsTab, { PLAYOFF_WEEKS, playoffWeekGames, ROUND_NAMES } from './components/PlayoffsTab';
+import PlayoffWeekGames from './components/PlayoffWeekGames';
 import TradeDeadlineBanner from './components/TradeDeadlineBanner';
 import ConfettiBurst from './components/Confetti';
 import WeeklyScoresBarChart from './components/WeeklyScoresBarChart';
 import CurrentWeekView from './components/CurrentWeekView';
 import CommandPalette from './components/CommandPalette';
+import SkyLayer from './components/SkyLayer';
 import WeekGames from './components/WeekGames';
 import GrabbableFootball from './components/GrabbableFootball';
 import DancingStickmen from './components/DancingStickmen';
@@ -41,7 +43,7 @@ import MatchupPreviewModal from './components/MatchupPreviewModal';
 import { PlayerModalProvider } from './context/PlayerModalContext';
 import PlayerModal from './components/PlayerModal';
 import { TeamColorProvider } from './context/TeamColorContext';
-import { MyTeamProvider } from './context/MyTeamContext';
+import { MyTeamProvider, useMyTeam } from './context/MyTeamContext';
 import { resolveEasterEggSoundUrl } from './lib/genericSounds';
 import { buildDramaBoard } from './lib/dramaMeter';
 import { ImageLightboxProvider } from './context/ImageLightboxContext';
@@ -50,27 +52,31 @@ import { PlayerPhotoProvider } from './context/PlayerPhotoContext';
 import { NameDisplayProvider, useNameDisplay } from './context/NameDisplayContext';
 import { buildConferenceColorMap, buildConferenceHexColorMap, getDraftSlotMap } from './lib/teamColors';
 const GraphsTab = lazy(() => import('./components/GraphsTab'));
+const WeekHighlights = lazy(() => import('./components/GraphsTab').then(m => ({ default: m.WeekHighlights })));
 const MySeasonTab = lazy(() => import('./components/MySeasonTab'));
 const MemesTab = lazy(() => import('./components/MemesTab'));
 // The Memes (🌶️) tab is switched off for everyone; set to true to bring it back.
 const MEMES_ENABLED = false;
 const BroadcastGraphs = lazy(() => import('./components/BroadcastGraphs'));
-import StandingsBarChart from './components/StandingsBarChart';
 import { getRealName } from './lib/realNames';
 import { scoringFieldFor, computeRosterProjection, computeBlendedRosterScore, buildOwnerMap, buildAcquisitionHistory, computeMoveCounts, playerLabel, projectedPoints, computeWaiverWireMvp, computePlayerHighlights } from './lib/players';
 import { Button, TeamPicker, useEscapeKey, SkeletonRows } from './components/shared';
 import ExportControls from './components/ExportControls';
+import { CardHeader, Segmented, WeekStepper, useWeekSwipe, JumpBar, TabBar } from './components/ui';
 import useElementPngExport from './hooks/useElementPngExport';
 import { copyTextToClipboard } from './lib/clipboard';
 import { defaultBrowseWeek, sleeperCurrentWeek } from './lib/weekSelection';
 import { startPolling } from './lib/polling';
 import { STANDINGS_PTS } from './lib/terms';
+import Abbr from './components/Abbr';
 import { buildWeeklyRecapForWeek } from './lib/recapText';
 
 // LENZONE 2026 is a fixed dual-conference league. These IDs should not change season to season.
 const AFC_LEAGUE_ID = "1394069274644979712";
 const NFC_LEAGUE_ID = "1394062614505463808";
 const SEASON_WEEKS = 14;
+// Weeks 15-17 are real, selectable weeks on Scoreboard and Match (the bracket games), not regular-season weeks.
+const LAST_WEEK = Math.max(SEASON_WEEKS, ...PLAYOFF_WEEKS);
 const SEASON_YEAR = "2026";
 const EMPTY_OBJECT = Object.freeze({});
 
@@ -183,8 +189,8 @@ const PLAYOFF_ODDS_METHOD = [
   '• The rest of the regular season is played out 10,000 times using the real schedule.',
   '• Each team\'s weekly score is drawn from its real scoring so far, blended with the league average',
   '  (weekly fantasy scores swing a lot, and this blend tested as the most accurate on Weeks 5–10).',
-  '• One weekly score decides both games: in-conference win = 2 LP, cross-conference win = 1 LP.',
-  '• Seeds 1–5 by LP, seed 6 = highest PF of the rest (the wildcard), same as the real rules.',
+  '• One weekly score decides both games: in-conference win = 2 League Points (LP), cross-conference win = 1 LP.',
+  '• Seeds 1–5 by LP, seed 6 = highest Points For (PF) of the rest (the wildcard), same as the real rules.',
   '• 100% only once a spot is mathematically clinched. Nobody hits 0% while games remain,',
   '  because the PF wildcard has no ceiling.',
   '• Updates once each week is final, not during live games.'
@@ -207,6 +213,7 @@ function PlayoffOddsCell({ item, compact = false }) {
   const shownChange = change != null && Math.abs(change) >= 1 ? Math.round(change) : null;
   const bye = byeOutlook(item.byePct);
   const title = [
+    `${bye || pulse.label}`,
     `Playoff odds: ${formatPlayoffPct(item.playoffPct)}`,
     item.prevPlayoffPct != null ? `Last week: ${formatPlayoffPct(item.prevPlayoffPct)}` : null,
     item.byePct != null ? `Bye odds: ${formatPlayoffPct(item.byePct)}` : null,
@@ -214,7 +221,7 @@ function PlayoffOddsCell({ item, compact = false }) {
     PLAYOFF_ODDS_METHOD
   ].filter(v => v != null).join('\n');
   const changeEl = shownChange != null && shownChange !== 0 && (
-    <span className={`ml-1 text-[10px] font-bold tabular-nums ${shownChange > 0 ? 'text-[var(--pos)]' : 'text-[var(--neg)]'}`}>
+    <span className={`ml-1 text-[11px] font-bold tabular-nums ${shownChange > 0 ? 'text-[var(--pos)]' : 'text-[var(--neg)]'}`}>
       {shownChange > 0 ? '▲' : '▼'}{Math.abs(shownChange)}
     </span>
   );
@@ -223,27 +230,16 @@ function PlayoffOddsCell({ item, compact = false }) {
       <div className={`font-extrabold whitespace-nowrap tabular-nums ${pulse.color} ${compact ? 'text-[13px] leading-tight' : 'text-base'}`}>
         {formatPlayoffPct(item.playoffPct)}{changeEl}
       </div>
-      {!compact && (
-        <div className="text-[11px] text-[var(--muted)] whitespace-nowrap">{bye || pulse.label}</div>
+      {!compact && item.byePct != null && (
+        <div className="text-[11px] font-normal leading-tight text-[var(--muted)]">Bye {formatPlayoffPct(item.byePct)}</div>
       )}
-    </div>
-  );
-}
-
-function NextOpponents({ next, conf }) {
-  if (!next) return <span className="text-[var(--muted)]">—</span>;
-  const otherConf = conf === 'AFC' ? 'NFC' : 'AFC';
-  return (
-    <div className="whitespace-nowrap text-[13px]">
-      {next.intra && <div className="flex items-center gap-1"><span className="text-[var(--muted)]">vs</span><TeamName manager={next.intra} conf={conf} showLogo={false} className="font-semibold" /></div>}
-      {next.cross && <div className="flex items-center gap-1 text-[11px]"><span className="text-[var(--muted)]">cross</span><TeamName manager={next.cross} conf={otherConf} showLogo={false} /></div>}
     </div>
   );
 }
 
 // Shared column template for the compact standings (phones, and the side-by-side conference view):
 // one line per team -- rank, team, record (from sm up), LP, odds.
-const MOBILE_STANDINGS_GRID = 'grid grid-cols-[1.25rem_minmax(0,1fr)_2.75rem_4.25rem] sm:grid-cols-[1.25rem_minmax(0,1fr)_3.5rem_3rem_5.5rem] items-center gap-x-2 px-3';
+const MOBILE_STANDINGS_GRID = 'grid grid-cols-[1.25rem_minmax(0,1fr)_2.75rem_5.25rem] sm:grid-cols-[1.25rem_minmax(0,1fr)_3.5rem_3rem_6.25rem] items-center gap-x-2 px-3';
 
 // Last 4 weeks as one record counting both weekly games (so up to 8-0), green when winning and red
 // when losing, 🔥 for the conference's best recent record. Week-by-week detail is in the tooltip.
@@ -261,6 +257,9 @@ function RecentForm({ form }) {
     <div title={title} className="whitespace-nowrap">
       <span className={`font-extrabold tabular-nums ${color}`}>{wins}-{losses}{ties ? `-${ties}` : ''}</span>
       {hot && <span className="ml-1" aria-label="Hottest team in the conference">🔥</span>}
+      <div className="text-[11px] font-normal leading-tight text-[var(--muted)]">
+        {recentAvg.toFixed(1)} a game <span className={recentAvg >= seasonAvg ? 'text-[var(--pos)]' : 'text-[var(--neg)]'}>{recentAvg >= seasonAvg ? '▲' : '▼'}</span>
+      </div>
     </div>
   );
 }
@@ -280,15 +279,19 @@ const PRIZE_BADGES = [
 const badgeText = (b, n) => `${b.name}${n > 1 ? ` ×${n}` : ''}: ${b.rule}`;
 
 // Tapping a badge (phones have no hover) shows its explanation right under the row of badges.
-function PrizeBadges({ prizes, className = '' }) {
+// `inline` sits the badges next to the team name (the parent must be `flex flex-wrap`): at most `max`
+// show, then a "+n" button reveals the rest; a tapped badge's explanation wraps onto its own line.
+function PrizeBadges({ prizes, className = '', inline = false, max = 3 }) {
   const [open, setOpen] = useState(null);
+  const [all, setAll] = useState(false);
   const shown = prizes ? PRIZE_BADGES.filter(b => prizes[b.key] > 0) : [];
   if (shown.length === 0) return null;
   const openBadge = shown.find(b => b.key === open);
-  return (
-    <div className={className}>
-      <div className="flex flex-wrap items-center gap-x-1.5 text-[11px] leading-tight text-[var(--text2)]">
-        {shown.map(b => (
+  const visible = inline && !all ? shown.slice(0, max) : shown;
+  const hidden = shown.length - visible.length;
+  const list = (
+      <span className="inline-flex flex-wrap items-center gap-x-1.5 text-[11px] leading-tight text-[var(--text2)]">
+        {visible.map(b => (
           <button key={b.key} type="button" title={badgeText(b, prizes[b.key])} aria-label={badgeText(b, prizes[b.key])}
             aria-expanded={open === b.key}
             onClick={(e) => { e.stopPropagation(); setOpen(o => (o === b.key ? null : b.key)); }}
@@ -296,24 +299,45 @@ function PrizeBadges({ prizes, className = '' }) {
             {b.emoji}{prizes[b.key] > 1 && <span className="font-bold tabular-nums">×{prizes[b.key]}</span>}
           </button>
         ))}
-      </div>
-      {openBadge && (
-        <p className="mt-0.5 max-w-[16rem] text-[10px] leading-snug font-normal text-[var(--muted)] whitespace-normal">{badgeText(openBadge, prizes[openBadge.key])}</p>
-      )}
-    </div>
+        {hidden > 0 && (
+          <button type="button" onClick={(e) => { e.stopPropagation(); setAll(true); }} title={`${hidden} more badge${hidden > 1 ? 's' : ''}`}
+            className="rounded px-0.5 font-bold text-[var(--muted)] hover:text-[var(--text)]">+{hidden}</button>
+        )}
+      </span>
   );
+  const detail = openBadge && (
+    <p className={`${inline ? 'basis-full' : 'max-w-[16rem]'} mt-0.5 text-[11px] leading-snug font-normal text-[var(--muted)] whitespace-normal`}>{badgeText(openBadge, prizes[openBadge.key])}</p>
+  );
+  if (inline) return <>{list}{detail}</>;
+  return <div className={className}>{list}{detail}</div>;
 }
 
 // One-line key under the standings tables.
 function BadgeKey() {
   return (
-    <p className="mt-2 text-[11px] leading-relaxed text-[var(--muted)] px-1">
+    <p className="mt-1.5 text-[11px] leading-relaxed text-[var(--muted)] px-1">
       <span className="font-semibold text-[var(--text2)]">Badges: </span>
       {PRIZE_BADGES.map((b, i) => (
         <React.Fragment key={b.key}>{i > 0 && ' · '}<span className="whitespace-nowrap">{b.emoji} {b.short}</span></React.Fragment>
       ))}
       {' · '}<span className="whitespace-nowrap">tap one for details</span>
     </p>
+  );
+}
+
+// League is one nav tab with three pages (like Sleeper's League tab): the standings, the weekly
+// scoreboard and rosters / activity. Each keeps its own link (#standings, #matchups, #players).
+const LEAGUE_PAGES = [['standings', 'Standings'], ['matchups', 'Scoreboard'], ['stats', 'Stats'], ['players', 'Rosters & Moves']];
+function LeagueNav({ active, onNavigate }) {
+  return (
+    <div className="w-full">
+      <TabBar ariaLabel="League pages" value={active} onChange={(id) => active !== id && onNavigate(id)}
+        options={LEAGUE_PAGES.map(([value, label]) => ({
+          value,
+          // Phones get "Rosters" so all four pages fit on one line.
+          label: value === 'players' ? <><span className="sm:hidden">Rosters</span><span className="hidden sm:inline">{label}</span></> : label
+        }))} />
+    </div>
   );
 }
 
@@ -326,6 +350,10 @@ const STANDINGS_SORT_ACCESSORS = {
   interConfRecord: item => parseRecordWins(item.interConfRecord),
   pf: item => item.pfAvg,
   pa: item => item.paAvg,
+  pfTotal: item => item.pf,
+  paTotal: item => item.paWeighted ?? item.pa,
+  conf: item => item.conf,
+  draft: item => item.draft ?? 99,
   playoffPct: item => item.playoffPct ?? -1,
   form: item => item.form ? (item.form.wins - item.form.losses) * 1000 + item.form.recentAvg : -1e9,
   faab: item => parseFaab(item.faab),
@@ -344,7 +372,7 @@ function SortHeader({ label, sortKey, activeKey, dir, onClick, title }) {
         className="inline-flex items-center gap-1 whitespace-nowrap font-semibold hover:text-[var(--text)] transition-colors duration-150"
       >
         {label}
-        <span className={`text-[10px] ${active ? "text-[var(--text2)]" : "text-[var(--muted)]"}`}>{active && dir === 'desc' ? "▼" : "▲"}</span>
+        <span className={`text-[11px] ${active ? "text-[var(--text2)]" : "text-[var(--muted)]"}`}>{active && dir === 'desc' ? "▼" : "▲"}</span>
       </button>
     </th>
   );
@@ -355,6 +383,15 @@ const SEED_PILL = {
   PLAYOFF: { label: 'Playoff', className: 'bg-[var(--accent)]/12 text-[var(--accent)] border-[var(--accent)]/30' },
   WILDCARD: { label: 'Wild Card', className: 'bg-[var(--live)]/15 text-[var(--live)] border-[var(--live)] border-dashed' },
   TOILET_BOWL: { label: 'Toilet Bowl', className: 'bg-[var(--surface2)] text-[var(--muted)] border-[var(--border)]' }
+};
+
+// The standings table folds the seed into the rank cell: a colored bar plus a tiny tag. The full
+// label ("#2 Bye", "#6 Wild Card") is the cell's tooltip.
+const SEED_TAG = {
+  BYE: { tag: 'BYE', bar: 'bg-[var(--pos)]', text: 'text-[var(--pos)]' },
+  PLAYOFF: { tag: 'PO', bar: 'bg-[var(--accent)]', text: 'text-[var(--accent)]' },
+  WILDCARD: { tag: 'WC', bar: 'bg-[var(--live)]', text: 'text-[var(--live)]' },
+  TOILET_BOWL: { tag: 'TB', bar: 'bg-[var(--border2)]', text: 'text-[var(--muted)]' }
 };
 
 function SeedPill({ postseason, conf }) {
@@ -370,82 +407,90 @@ function SeedPill({ postseason, conf }) {
   );
 }
 
-// Seed 6 is a points race, not a record race -- the part of the format people find least obvious.
-// Lists the teams outside the top 5 by total points scored, with each one's gap to the spot.
-function WildcardRace({ rows, conf, latestCompletedWeek }) {
-  const seeds = buildPostseasonSeeds(rows, conf);
-  const topFive = new Set(seeds.slice(0, 5).map(t => t.manager));
-  const contenders = rows.filter(r => !topFive.has(r.manager)).sort((a, b) => b.pf - a.pf).slice(0, 4);
-  if (contenders.length === 0) return null;
-  const leaderPf = contenders[0].pf;
-  const final = latestCompletedWeek >= 14;
-  return (
-    <div className="bg-[var(--surface)] border border-[var(--border)] rounded-xl px-4 py-3 shadow-sm">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${CONF_STYLES[conf].badge}`}>{conf}</span>
-          <span className="tracking-wider text-xs uppercase font-semibold text-[var(--text2)]">Wild card race · Seed 6</span>
-        </div>
-        <span className="text-[11px] text-[var(--muted)]">Most total points outside the top 5 · record doesn't matter</span>
-      </div>
-      <ol className="mt-2 divide-y divide-[var(--border)]/60">
-        {contenders.map((team, i) => (
-          <li key={team.manager} className="flex items-center justify-between gap-3 py-1.5 text-sm">
-            <span className="flex items-center gap-2 min-w-0">
-              <span className="w-4 shrink-0 text-[var(--muted)] font-bold tabular-nums">{i + 1}</span>
-              <TeamName manager={team.manager} conf={conf} className="font-semibold" />
-            </span>
-            <span className="shrink-0 text-right tabular-nums leading-tight">
-              <span className="block text-[var(--text2)]">{team.pf.toFixed(1)} pts</span>
-              <span className={`block text-[11px] font-bold ${i === 0 ? 'text-[var(--live)]' : 'text-[var(--muted)]'}`}>
-                {i === 0 ? (final ? 'Won the wild card' : 'Holds the spot') : `${(leaderPf - team.pf).toFixed(1)} back`}
-              </span>
-            </span>
-          </li>
-        ))}
-      </ol>
-    </div>
-  );
-}
-
 // Playoffs page: each conference in current seed order with playoff and bye odds and clinch status.
-function PlayoffRace({ rows, conf }) {
+// One card per conference: the seed table (LP, PF, playoff and bye odds), a cut line after seed 6, and
+// the two "last spots" races shown inline on the rows they concern:
+//   Seed 5 is the last spot won on LP: the 5th and 6th teams by LP, plus anyone within one week's best
+//   swing (3 LP) of the 5th spot, show their LP gap to it.
+//   Seed 6 (wild card) goes to the most PF among everyone outside the top 5: the top four of those show
+//   who holds it and how far the rest trail.
+const LAST_SPOT_LP_RANGE = 3;
+function PlayoffRace({ rows, conf, latestCompletedWeek }) {
   const seeds = buildPostseasonSeeds(rows, conf);
   const byManager = new Map(rows.map(r => [r.manager, r]));
+  const final = latestCompletedWeek >= 14;
+  const lp = n => (Number.isInteger(n) ? n : n.toFixed(1));
+  const notes = new Map();
+  const addNote = (manager, text, tone) => notes.set(manager, [...(notes.get(manager) || []), { text, tone }]);
+  const sorted = [...rows].sort((a, b) => b.totalPts - a.totalPts || b.pf - a.pf);
+  if (sorted.length >= 7) {
+    const fifth = sorted[4];
+    sorted.forEach((t, i) => {
+      const rank = i + 1;
+      if (rank !== 5 && rank !== 6 && Math.abs(t.totalPts - fifth.totalPts) > LAST_SPOT_LP_RANGE) return;
+      const diff = t.totalPts - fifth.totalPts;
+      const inSpot = rank <= 5;
+      const text = rank === 5 ? <>Holds the 5th spot on <Abbr term="LP" /></>
+        : inSpot ? <>{lp(diff)} <Abbr term="LP" /> ahead of the 5th spot</>
+        : diff === 0 ? <>Tied with the 5th spot on <Abbr term="LP" /></> : <>{lp(-diff)} <Abbr term="LP" /> behind the 5th spot</>;
+      addNote(t.manager, text, inSpot ? 'text-[var(--live)]' : 'text-[var(--muted)]');
+    });
+    const outside = sorted.slice(5).sort((a, b) => b.pf - a.pf || b.totalPts - a.totalPts).slice(0, 4);
+    outside.forEach((t, i) => addNote(t.manager,
+      i === 0 ? <>{final ? 'Won' : 'Holds'} the wild card on <Abbr term="PF" /></> : <>{(outside[0].pf - t.pf).toFixed(1)} <Abbr term="PF" /> behind the wild card</>,
+      i === 0 ? 'text-[var(--live)]' : 'text-[var(--muted)]'));
+  }
+  const stat = 'hidden sm:block w-14 shrink-0 text-right tabular-nums text-sm text-[var(--text2)]';
   return (
     <div className="bg-[var(--surface)] border border-[var(--border)] rounded-xl shadow-sm overflow-hidden">
-      <div className="flex items-center justify-between gap-2 px-4 py-2.5 border-b border-[var(--border)] bg-[var(--surface2)]">
-        <div className="flex items-center gap-2">
-          <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${CONF_STYLES[conf].badge}`}>{conf}</span>
-          <span className="tracking-wider text-xs uppercase font-semibold text-[var(--text2)]">Playoff race</span>
-        </div>
-        <span className="text-[10px] uppercase font-semibold text-[var(--muted)] grid grid-cols-[3rem_3rem] text-right gap-2" title={PLAYOFF_ODDS_METHOD}>
-          <span>Playoffs</span><span>Bye</span>
-        </span>
+      <CardHeader title={<><span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${CONF_STYLES[conf].badge}`}>{conf}</span>Playoff race</>} />
+      <div className="flex items-center gap-2 border-b border-[var(--border)]/60 px-3 py-1 text-[11px] font-semibold uppercase text-[var(--muted)] sm:px-4">
+        <span className="flex-1">Seed · team</span>
+        <span className="hidden sm:block w-14 text-right"><Abbr term="LP" /></span>
+        <span className="hidden sm:block w-14 text-right"><Abbr term="PF" /></span>
+        <span className="grid grid-cols-[3.25rem_3.25rem] gap-1 text-right" title={PLAYOFF_ODDS_METHOD}><span>Playoffs</span><span>Bye</span></span>
       </div>
-      <ol className="divide-y divide-[var(--border)]/60">
+      <ol>
         {seeds.map(team => {
           const row = byManager.get(team.manager) || team;
           const clinched = row.playoffPct >= 100;
           const byeClinched = row.byePct >= 100;
+          const rowNotes = notes.get(team.manager) || [];
           return (
-            <li key={team.manager} className={`flex min-h-[3.6rem] items-center justify-between gap-2 px-4 py-2 text-sm ${team.seed === 6 ? 'border-b-2 !border-b-[var(--border2)]' : ''}`}>
-              <span className="flex items-center gap-2 min-w-0">
-                {/* Fixed-width seed column so every team name starts at the same left edge. */}
-                <span className="w-[6.5rem] shrink-0"><SeedPill postseason={team} /></span>
-                <span className="min-w-0">
-                  <TeamName manager={team.manager} conf={conf} className="font-semibold" />
-                  <span className="block text-[11px] text-[var(--muted)] tabular-nums">
-                    {row.totalPts.toFixed(1)} LP · {row.pf.toFixed(1)} PF
-                    {byeClinched ? <b className="ml-1.5 text-[var(--pos)]">Bye clinched</b> : clinched ? <b className="ml-1.5 text-[var(--pos)]">Clinched</b> : null}
+            <React.Fragment key={team.manager}>
+              <li className="flex min-h-[3.25rem] items-center gap-2 border-b border-[var(--border)]/60 px-3 py-1 text-sm sm:px-4">
+                <span className="flex min-w-0 flex-1 items-center gap-2">
+                  {/* Fixed-width seed column so every team name starts at the same left edge. */}
+                  <span className="hidden sm:block w-[6.5rem] shrink-0"><SeedPill postseason={team} /></span>
+                  <span className="block min-w-0">
+                    <span className="flex flex-wrap items-center gap-x-2">
+                      <span className="sm:hidden"><SeedPill postseason={team} /></span>
+                      <TeamName manager={team.manager} conf={conf} className="max-w-full font-semibold" />
+                      {byeClinched ? <b className="text-[11px] text-[var(--pos)]">Bye clinched</b> : clinched ? <b className="text-[11px] text-[var(--pos)]">Clinched</b> : null}
+                    </span>
+                    <span className="block text-[11px] tabular-nums text-[var(--muted)] sm:hidden">
+                      {row.totalPts.toFixed(1)} <Abbr term="LP" /> · {row.pf.toFixed(1)} <Abbr term="PF" />
+                    </span>
+                    {rowNotes.length > 0 && (
+                      <span className="block text-[11px] font-bold leading-snug">
+                        {rowNotes.map((n, i) => <span key={i} className={n.tone}>{i > 0 ? ' · ' : ''}{n.text}</span>)}
+                      </span>
+                    )}
                   </span>
                 </span>
-              </span>
-              <span className="shrink-0 grid grid-cols-[3rem_3rem] gap-2 text-right tabular-nums" title={PLAYOFF_ODDS_METHOD}>
-                <span className={`font-extrabold ${playoffPulse(row.playoffPct).color}`}>{formatPlayoffPct(row.playoffPct)}</span>
-                <span className="font-semibold text-[var(--text2)]">{formatPlayoffPct(row.byePct)}</span>
-              </span>
-            </li>
+                <span className={stat}>{row.totalPts.toFixed(1)}</span>
+                <span className={stat}>{row.pf.toFixed(1)}</span>
+                <span className="shrink-0 grid grid-cols-[3.25rem_3.25rem] gap-1 text-right tabular-nums" title={PLAYOFF_ODDS_METHOD}>
+                  <span className={`font-extrabold ${playoffPulse(row.playoffPct).color}`}>{formatPlayoffPct(row.playoffPct)}</span>
+                  <span className="font-semibold text-[var(--text2)]">{formatPlayoffPct(row.byePct)}</span>
+                </span>
+              </li>
+              {team.seed === 6 && (
+                <li className="flex items-center gap-2 border-b border-[var(--border)]/60 bg-[var(--surface2)] px-3 py-1 text-[11px] font-bold uppercase tracking-wide text-[var(--muted)] sm:px-4" aria-label="Playoff cut line">
+                  <span className="h-0.5 flex-1 bg-[var(--border2)]" />Cut line<span className="h-0.5 flex-1 bg-[var(--border2)]" />
+                </li>
+              )}
+            </React.Fragment>
           );
         })}
       </ol>
@@ -458,24 +503,27 @@ function PlayoffRace({ rows, conf }) {
 // game, or both. Shows an honest empty state when nobody can clinch yet.
 function WinAndIn({ teams, week }) {
   const otherConf = conf => (conf === 'AFC' ? 'NFC' : 'AFC');
-  return (
-    <div className="bg-[var(--surface)] border-2 border-[var(--live)]/40 rounded-xl px-4 py-3 shadow-sm">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <span className="font-display text-lg font-extrabold">Win &amp; In <span className="text-sm font-semibold text-[var(--muted)]">· Week {week}</span></span>
-        <span className="text-[11px] text-[var(--muted)]">Win the game(s) shown and it's locked, no matter what else happens</span>
+  if (teams.length === 0) {
+    return (
+      <div className="flex min-h-[3rem] flex-wrap items-baseline gap-x-2 gap-y-0.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2.5 text-sm text-[var(--text2)] shadow-sm sm:px-4">
+        <b className="font-display text-base font-extrabold text-[var(--text)]">Win &amp; In</b>
+        <span className="text-xs font-semibold text-[var(--muted)]">Week {week}</span>
+        <span>Nobody can clinch with a win yet. The race is still wide open.</span>
       </div>
-      {teams.length === 0 ? (
-        <p className="mt-2 text-sm text-[var(--text2)]">Nobody can clinch with a win this week yet. The race is still wide open.</p>
-      ) : (
-        <ul className="mt-2 divide-y divide-[var(--border)]/60">
+    );
+  }
+  return (
+    <div className="bg-[var(--surface)] border border-[var(--live)]/50 rounded-xl shadow-sm overflow-hidden">
+      <CardHeader title="Win &amp; In" meta={`Week ${week} · win and it's locked`} />
+      <ul className="px-3 sm:px-4 grid grid-cols-1 lg:grid-cols-2 lg:gap-x-8">
           {teams.map(t => {
             const needIntra = t.needs !== 'cross';
             const needCross = t.needs !== 'intra' && t.crossOpponent;
             return (
-              <li key={`${t.conf}:${t.manager}`} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2 text-sm">
+              <li key={`${t.conf}:${t.manager}`} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-[var(--border)]/60 py-2 text-sm last:border-b-0">
                 <span className="min-w-0">
                   <span className="flex items-center gap-2">
-                    <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${CONF_STYLES[t.conf].badge}`}>{t.conf}</span>
+                    <span className={`text-[11px] font-bold px-1.5 py-0.5 rounded-full ${CONF_STYLES[t.conf].badge}`}>{t.conf}</span>
                     <TeamName manager={t.manager} conf={t.conf} className="font-semibold" />
                   </span>
                   <span className="mt-0.5 block text-[11px] text-[var(--text2)]">
@@ -491,73 +539,7 @@ function WinAndIn({ teams, week }) {
               </li>
             );
           })}
-        </ul>
-      )}
-    </div>
-  );
-}
-
-// "Last spots": the two places a conference's playoff field is still decided, one short block each.
-//   Seed 5 is the last spot won on LP. Shows the teams within one week's best swing (3 LP) of it.
-//   Seed 6 (wild card) goes to the most total points among everyone outside the top 5.
-// Each block states its own rule, so the card reads without knowing the format.
-const LAST_SPOT_LP_RANGE = 3;
-function LastSpots({ rows, conf, latestCompletedWeek }) {
-  const sorted = [...rows].sort((a, b) => b.totalPts - a.totalPts || b.pf - a.pf);
-  if (sorted.length < 7) return null;
-  const final = latestCompletedWeek >= 14;
-  const fifth = sorted[4];
-  const lp = n => (Number.isInteger(n) ? n : n.toFixed(1));
-  // The 5th and 6th teams always show; anyone else shows only if within a week's swing of the line.
-  const lpRows = sorted.map((t, i) => ({ t, rank: i + 1 })).filter(({ t, rank }) =>
-    rank === 5 || rank === 6 || Math.abs(t.totalPts - fifth.totalPts) <= LAST_SPOT_LP_RANGE);
-  const outside = sorted.slice(5).sort((a, b) => b.pf - a.pf || b.totalPts - a.totalPts).slice(0, 4);
-  const leaderPf = outside[0].pf;
-  const Row = ({ team, rank, right, sub, subTone = 'text-[var(--muted)]' }) => (
-    <li className="flex items-center justify-between gap-3 py-1.5 text-sm">
-      <span className="flex items-center gap-2 min-w-0">
-        <span className="w-5 shrink-0 text-[var(--muted)] font-bold tabular-nums">{rank}</span>
-        <TeamName manager={team.manager} conf={conf} className="font-semibold" />
-      </span>
-      <span className="shrink-0 text-right tabular-nums leading-tight">
-        <span className="block text-[var(--text2)]">{right}</span>
-        <span className={`block text-[11px] font-bold ${subTone}`}>{sub}</span>
-      </span>
-    </li>
-  );
-  return (
-    <div className="bg-[var(--surface)] border border-[var(--border)] rounded-xl px-4 py-3 shadow-sm">
-      <div className="flex items-center gap-2">
-        <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${CONF_STYLES[conf].badge}`}>{conf}</span>
-        <span className="tracking-wider text-xs uppercase font-semibold text-[var(--text2)]">Last spots</span>
-      </div>
-
-      <div className="mt-3">
-        <div className="text-sm font-bold text-[var(--text)]">Seed 5 · decided by {STANDINGS_PTS.short}</div>
-        <p className="text-[11px] text-[var(--muted)]">Seeds 1–5 go to the teams with the most {STANDINGS_PTS.short}. Showing teams within {LAST_SPOT_LP_RANGE} {STANDINGS_PTS.short} (one week's best swing) of the 5th spot.</p>
-        <ol className="mt-1 divide-y divide-[var(--border)]/60">
-          {lpRows.map(({ t, rank }) => {
-            const diff = t.totalPts - fifth.totalPts;
-            const inSpot = rank <= 5;
-            const sub = rank === 5 ? 'Holds the 5th spot'
-              : inSpot ? `In, ${lp(diff)} ahead`
-              : diff === 0 ? 'Out, tied with the 5th spot' : `Out, ${lp(-diff)} behind`;
-            return <Row key={t.manager} team={t} rank={rank} right={`${lp(t.totalPts)} ${STANDINGS_PTS.short}`} sub={sub} subTone={inSpot ? 'text-[var(--live)]' : 'text-[var(--muted)]'} />;
-          })}
-        </ol>
-      </div>
-
-      <div className="mt-3 border-t border-[var(--border)]/60 pt-3">
-        <div className="text-sm font-bold text-[var(--text)]">Seed 6 · wild card, decided by total points</div>
-        <p className="text-[11px] text-[var(--muted)]">Goes to the team with the most total points among those outside the top 5. Record doesn't matter.</p>
-        <ol className="mt-1 divide-y divide-[var(--border)]/60">
-          {outside.map((t, i) => (
-            <Row key={t.manager} team={t} rank={i + 1} right={`${t.pf.toFixed(1)} pts`}
-              sub={i === 0 ? (final ? 'Won the wild card' : 'Holds the wild card') : `${(leaderPf - t.pf).toFixed(1)} behind`}
-              subTone={i === 0 ? 'text-[var(--live)]' : 'text-[var(--muted)]'} />
-          ))}
-        </ol>
-      </div>
+      </ul>
     </div>
   );
 }
@@ -571,12 +553,12 @@ function WhoToRootFor({ guide, week, team, onPickTeam, afcManagers, nfcManagers 
   const metricLabel = entry?.metric === 'bye' ? 'bye' : 'playoff';
   const pct = n => `${n < 10 ? n.toFixed(1) : Math.round(n)}%`;
   return (
-    <div className="bg-[var(--surface)] border border-[var(--border)] rounded-xl px-4 py-3 shadow-sm">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="font-display text-lg font-extrabold">Who to Root For <span className="text-sm font-semibold text-[var(--muted)]">· Week {week}</span></span>
+    <div className="bg-[var(--surface)] border border-[var(--border)] rounded-xl shadow-sm overflow-hidden">
+      <CardHeader title="Who to Root For" meta={`Week ${week}`}>
         <TeamPicker afcManagers={afcManagers} nfcManagers={nfcManagers} value={team} onChange={onPickTeam} prefix={null} />
-      </div>
-      <p className="mt-1 text-[11px] text-[var(--muted)]">Games you're not in, ranked by how much the result moves your {metricLabel} odds. Based on completed weeks only, so it doesn't move during live games.</p>
+      </CardHeader>
+      <div className="px-3 py-2 sm:px-4">
+      <p className="text-xs text-[var(--muted)]">Games you're not in, ranked by how much they move your {metricLabel} odds. Completed weeks only.</p>
       {!team ? (
         <p className="mt-2 text-sm text-[var(--text2)]">Pick your team to see who to cheer for.</p>
       ) : !entry ? (
@@ -584,7 +566,7 @@ function WhoToRootFor({ guide, week, team, onPickTeam, afcManagers, nfcManagers 
       ) : picks.length === 0 ? (
         <p className="mt-2 text-sm text-[var(--text2)]">No other game moves your {metricLabel} odds by a point or more. It's down to your own games.</p>
       ) : (
-        <ul className="mt-2 divide-y divide-[var(--border)]/60">
+        <ul className="mt-1 divide-y divide-[var(--border)]/60">
           {picks.map(p => (
             <li key={p.key} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2 text-sm">
               <span className="min-w-0">
@@ -604,6 +586,7 @@ function WhoToRootFor({ guide, week, team, onPickTeam, afcManagers, nfcManagers 
           ))}
         </ul>
       )}
+      </div>
     </div>
   );
 }
@@ -615,10 +598,10 @@ function StandingsRules() {
   return (
     <div className="bg-[var(--surface)] border border-[var(--border)] rounded-xl px-4 py-3 shadow-sm">
       <ul className="space-y-2 text-sm text-[var(--text2)] list-disc pl-5">
-        <li><b className="text-[var(--text)]">Every week your one score plays two games:</b> one against a team in your conference (a win is worth 2 {STANDINGS_PTS.short}) and one against a team in the other conference (a win is worth 1 {STANDINGS_PTS.short}). Ties are worth half.</li>
-        <li><b className="text-[var(--text)]">6 of 12 teams in each conference make the playoffs.</b> Seeds 1–5 go to the most {STANDINGS_PTS.short} (total points breaks ties). Seed 6, the wild card, goes to whoever has scored the most total points among everyone else.</li>
-        <li><b className="text-[var(--text)]">Seeds 1 and 2 get a first-round bye.</b> Everyone outside the top 6 plays in the Toilet Bowl.</li>
-        <li><b className="text-[var(--text)]">Playoff odds</b> play out the rest of the season 10,000 times using each team's scoring so far, shown as a percentage with the change since last week. 100% means clinched. On a computer, hover the number to see how it's calculated.</li>
+        <li><b className="text-[var(--text)]">Every week your one score plays two games:</b> one against a team in your conference (a win is worth 2 League Points, or <Abbr term="LP" />) and one against a team in the other conference (a win is worth 1 <Abbr term="LP" />). Ties are worth half.</li>
+        <li><b className="text-[var(--text)]">6 of 12 teams in each conference make the playoffs.</b> Seeds 1–5 go to the most <Abbr term="LP" /> (total points, or <Abbr term="PF" />, breaks ties). Seed 6, the wild card, goes to whoever has scored the most total points among everyone else.</li>
+        <li><b className="text-[var(--text)]">Seeds 1 and 2 get a first-round bye.</b> Everyone outside the top 6 plays in the Toilet Bowl. In the full table, the tag under each rank shows the seed if the season ended today: BYE, PO (playoff), WC (wild card) or TB (toilet bowl).</li>
+        <li><b className="text-[var(--text)]">Playoff odds</b> play out the rest of the season 10,000 times using each team's scoring so far, shown as a percentage with the change since last week. 100% means clinched. On a computer, hover the number to see how it's calculated. Hover (or press and hold) an <Abbr term="LP" />, <Abbr term="PF" />, <Abbr term="PA" /> or <Abbr term="wPA" /> anywhere on the site to see what it means.</li>
         <li>
           <b className="text-[var(--text)]">Badges under team names</b> count how many times each has happened this season (×2 = twice). Tap a badge on a team to see what it means.
           <ul className="mt-1.5 space-y-1 list-none pl-0">
@@ -632,15 +615,12 @@ function StandingsRules() {
   );
 }
 
+// Same Segmented control for every standings toggle; `options` stay [[key, text], ...].
 function PillToggle({ label, options, value, onChange, className = "" }) {
   return (
-    <div role="group" aria-label={label} className={`inline-flex rounded-full border border-[var(--border2)] bg-[var(--surface)] p-0.5 ${className}`}>
-      {options.map(([key, text]) => (
-        <button key={key} type="button" aria-pressed={value === key} onClick={() => onChange(key)}
-          className={`rounded-full px-3 py-1 text-xs font-bold transition-colors ${value === key ? "bg-[var(--accent)] text-[var(--accent-text)]" : "text-[var(--text2)] hover:text-[var(--text)]"}`}>
-          {text}
-        </button>
-      ))}
+    <div className={className}>
+      <Segmented ariaLabel={label} size="sm" value={value} onChange={onChange}
+        options={options.map(([v, text]) => ({ value: v, label: text }))} />
     </div>
   );
 }
@@ -654,21 +634,33 @@ function StandingsScopeToggle({ scope, onChange, target }) {
 
 // `compact` shows the one-line-per-team layout at every width (the side-by-side AFC/NFC view);
 // otherwise desktop gets the full stat table and phones the compact rows.
-const DRAMA_TITLE = 'Drama Meter: real-life drama (suspensions, fines, fights, holdouts, trade demands, feuds, legal trouble) around the players on this roster. The Drama group under More stats and graphs lists every item and its source.';
+const DRAMA_TITLE = 'Drama Meter: real-life drama (suspensions, fines, fights, holdouts, trade demands, feuds, legal trouble) around the players on this roster. The Drama group on the Stats page lists every item and its source.';
 
-function StandingsTable({ conf, rows: standingRows, afcData, nfcData, latestCompletedWeek, headerExtra = null, compact = false, prizeBadges = null, dramaScores = null }) {
-  const rows = dramaScores ? standingRows.map(r => ({ ...r, drama: dramaScores.get(`${r.conf}:${r.manager}`) ?? 0 })) : standingRows;
+function StandingsTable({ conf, rows: standingRows, afcData, nfcData, latestCompletedWeek, headerExtra = null, compact = false, hideWeek = false, prizeBadges = null, dramaScores = null, draftSlots = null }) {
+  const rows = standingRows.map(r => ({
+    ...r,
+    ...(dramaScores ? { drama: dramaScores.get(`${r.conf}:${r.manager}`) ?? 0 } : {}),
+    draft: draftSlots?.get(`${r.conf}:${r.manager}`) ?? null
+  }));
   const whole = conf == null;
   const exportRef = useRef(null);
   const imageExport = useElementPngExport(exportRef, `lenzone-standings-table-${whole ? 'league' : conf.toLowerCase()}`, { minWidth: compact ? 560 : 1100 });
   const styleFor = (item) => CONF_STYLES[item.conf] || CONF_STYLES[conf];
   // Whole-league rank is by LP, then PF; seeds still come from each team's own conference.
-  const { mode: nameDisplayMode } = useNameDisplay();
+  const { mode: nameDisplayMode, displayName } = useNameDisplay();
+  // Your own row is marked with a soft tint instead of a bigger pill, so every row stays the same height.
+  const myTeam = useMyTeam();
   const [sortKey, setSortKey] = useState('rank');
   const [sortDir, setSortDir] = useState('asc');
   const postseasonByManager = new Map((whole ? ['AFC', 'NFC'] : [conf]).flatMap(c =>
     buildPostseasonSeeds(rows.filter(r => !whole || r.conf === c), c)).map(team => [team.manager, team]));
   const secondaryName = (manager, rowConf) => (nameDisplayMode === 'teams' ? getRealName(afcData, nfcData, manager, rowConf) : manager);
+
+  // "Manager · " in front of the moves line when the row shows a team name and the manager differs.
+  const compactSecondary = (manager, rowConf) => {
+    const name = secondaryName(manager, rowConf);
+    return name && name !== displayName(manager, rowConf) ? `${name} · ` : '';
+  };
 
   const handleSort = (key) => {
     if (key === sortKey) {
@@ -688,76 +680,82 @@ function StandingsTable({ conf, rows: standingRows, afcData, nfcData, latestComp
 
   return (
     <div ref={exportRef} data-mode={imageExport.exportTheme} data-scheme={imageExport.scheme} className="bg-[var(--surface)] border border-[var(--border)] rounded-xl overflow-hidden shadow-sm">
-      <div className="px-4 py-3 border-b border-[var(--border)] flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
+      <CardHeader
+        title={<>
           {!whole && <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${CONF_STYLES[conf].badge}`}>{conf}</span>}
-          <span className="tracking-wider text-xs uppercase font-semibold text-[var(--text2)]">{whole ? 'League Standings' : compact ? 'Standings' : 'Conference Standings'}</span>
-        </div>
-        <div className="flex flex-wrap items-center gap-3">
-          <div data-export-ignore="true" className="flex flex-wrap items-center gap-2">
-            {headerExtra}
-            <ExportControls
-              theme={imageExport.exportTheme}
-              onThemeChange={imageExport.setExportTheme}
-              onCopy={imageExport.copyPng}
-              onDownload={imageExport.downloadPng}
-              exporting={imageExport.exporting}
-              copyState={imageExport.copyState}
-              downloadState={imageExport.downloadState}
-            />
-          </div>
-          <span className="text-xs font-semibold text-[var(--muted)] whitespace-nowrap">
-            {latestCompletedWeek >= 14 ? 'Final regular season' : `Through Week ${latestCompletedWeek}`}
-          </span>
-        </div>
-      </div>
+          {whole ? 'League Standings' : 'Standings'}
+        </>}
+        meta={hideWeek ? null : latestCompletedWeek >= 14 ? 'Final regular season' : `Through Week ${latestCompletedWeek}`}
+      >
+        {headerExtra}
+        <ExportControls
+          theme={imageExport.exportTheme}
+          onThemeChange={imageExport.setExportTheme}
+          onCopy={imageExport.copyPng}
+          onDownload={imageExport.downloadPng}
+          exporting={imageExport.exporting}
+          copyState={imageExport.copyState}
+          downloadState={imageExport.downloadState}
+        />
+      </CardHeader>
 
       {!compact && <div className="hidden md:block overflow-x-auto">
-        <table className="w-full text-left text-sm font-medium text-[var(--text)] [&_th]:px-3 [&_td]:px-3 [&_td]:py-2.5">
+        <table className="w-full text-left text-sm font-medium text-[var(--text)] [&_th]:px-3 [&_td]:px-3 [&_td]:py-1.5">
           <thead className="bg-[var(--surface2)] text-[11px] text-[var(--text2)] border-b border-[var(--border)]">
             <tr>
-              <SortHeader label="#" sortKey="rank" activeKey={sortKey} dir={sortDir} onClick={handleSort} title="Rank" />
+              <SortHeader label="#" sortKey="rank" activeKey={sortKey} dir={sortDir} onClick={handleSort} title={`Rank. The tag under it is each team's seed ${latestCompletedWeek >= 14 ? 'in the postseason' : 'if the season ended today'}: BYE (seeds 1-2), PO (playoff), WC (wild card), TB (toilet bowl).`} />
               <SortHeader label={nameDisplayMode === 'teams' ? 'Team' : 'Manager'} sortKey="manager" activeKey={sortKey} dir={sortDir} onClick={handleSort} />
-              <SortHeader label={STANDINGS_PTS.short} sortKey="totalPts" activeKey={sortKey} dir={sortDir} onClick={handleSort} title={`${STANDINGS_PTS.long}: 2 per in-conference win, 1 per cross-conference win. Total points scored underneath (the tiebreaker and wild card race).`} />
+              {whole && <SortHeader label="Conf" sortKey="conf" activeKey={sortKey} dir={sortDir} onClick={handleSort} title="Conference" />}
+              <SortHeader label={<Abbr term="LP" />} sortKey="totalPts" activeKey={sortKey} dir={sortDir} onClick={handleSort} title={`${STANDINGS_PTS.long} (LP): 2 per in-conference win, 1 per cross-conference win.`} />
+              <SortHeader label={<Abbr term="PF" />} sortKey="pfTotal" activeKey={sortKey} dir={sortDir} onClick={handleSort} title="Points For: all the points you've scored, with the weekly average underneath. The tiebreaker and the wild card race." />
+              <SortHeader label={<Abbr term="wPA" />} sortKey="paTotal" activeKey={sortKey} dir={sortDir} onClick={handleSort} title="Weighted Points Against, weighted like the scoring: each week counts two-thirds your in-conference opponent's score and one-third your cross-conference opponent's. Weekly average underneath." />
               <SortHeader label="Record" sortKey="overall" activeKey={sortKey} dir={sortDir} onClick={handleSort} title="Overall W-L-T, with in-conference and cross-conference records underneath" />
-              <SortHeader label="Playoff Odds" sortKey="playoffPct" activeKey={sortKey} dir={sortDir} onClick={handleSort} title={PLAYOFF_ODDS_METHOD} />
-              <th className="py-2 px-2 whitespace-nowrap font-semibold" title="Where each team would be seeded if the season ended today">{latestCompletedWeek >= 14 ? 'Postseason' : 'Seed Today'}</th>
+              <SortHeader label="Playoff odds" sortKey="playoffPct" activeKey={sortKey} dir={sortDir} onClick={handleSort} title={PLAYOFF_ODDS_METHOD} />
               <SortHeader label="Last 4" sortKey="form" activeKey={sortKey} dir={sortDir} onClick={handleSort} title="Record over the last 4 weeks, counting both games each week. Hover a team for week-by-week results." />
+              <SortHeader label="Draft" sortKey="draft" activeKey={sortKey} dir={sortDir} onClick={handleSort} title="Draft position: where this team picked in its conference draft" />
               <SortHeader label="Moves" sortKey="moves" activeKey={sortKey} dir={sortDir} onClick={handleSort} title="Roster moves this season: every completed waiver claim, free-agent add, drop and trade" />
               {dramaScores && <SortHeader label="Drama" sortKey="drama" activeKey={sortKey} dir={sortDir} onClick={handleSort} title={DRAMA_TITLE} />}
-              {latestCompletedWeek < 14 && <th className="py-2 px-2 whitespace-nowrap font-semibold" title="Next week's in-conference and cross-conference opponents">Week {latestCompletedWeek + 1}</th>}
             </tr>
           </thead>
           <tbody className="divide-y divide-[var(--border)]/70">
             {sortedRows.map((item) => {
               const postseason = postseasonByManager.get(item.manager);
-              const other = secondaryName(item.manager, item.conf);
+              const rawOther = secondaryName(item.manager, item.conf);
+              const other = rawOther && rawOther !== displayName(item.manager, item.conf) ? rawOther : null;
               const style = styleFor(item);
+              const seedTag = postseason ? (SEED_TAG[postseason.status] || SEED_TAG.TOILET_BOWL) : null;
+              const seedLabel = postseason ? `#${postseason.seed} ${(SEED_PILL[postseason.status] || SEED_PILL.TOILET_BOWL).label}` : undefined;
               return (
-              <tr key={item.manager} className={`hover:bg-[var(--surface2)]/50 transition-colors duration-150 ${postseason?.seed <= 6 ? 'standings-playoff-team' : ''}`}>
-                <td className="py-2 px-2 font-bold text-[var(--text2)]">{item.rank}</td>
+              <tr key={item.manager} className={`hover:bg-[var(--surface2)]/50 transition-colors duration-150 ${item.manager === myTeam ? 'bg-[var(--accent)]/10' : ''} ${postseason?.seed <= 6 ? 'standings-playoff-team' : ''}`}>
+                <td className="relative !pl-4 !pr-1 w-14 font-bold text-[var(--text2)]" title={seedLabel}>
+                  {seedTag && <span aria-hidden="true" className={`absolute inset-y-1 left-0 w-1 rounded-r ${seedTag.bar}`} />}
+                  <div className="leading-tight">{item.rank}</div>
+                  {seedTag && <div className={`text-[11px] font-bold leading-tight ${seedTag.text}`}><span className="sr-only">{seedLabel}</span><span aria-hidden="true">{seedTag.tag}</span></div>}
+                </td>
                 <td className="py-2 px-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <TeamName manager={item.manager} conf={item.conf} className="font-semibold" />
-                    {whole && <span className={`shrink-0 text-[10px] font-bold px-1.5 py-0.5 rounded-full ${style.badge}`}>{item.conf}</span>}
+                  <div className="flex items-center gap-x-2 min-w-0">
+                    <TeamName manager={item.manager} conf={item.conf} highlightMe={false} className={`min-w-0 ${item.manager === myTeam ? 'font-extrabold' : 'font-semibold'}`} />
+                    <span className="ml-auto shrink-0"><PrizeBadges inline prizes={prizeBadges?.[`${item.conf}:${item.manager}`]} /></span>
                   </div>
-                  {other && <div className="text-[11px] font-normal text-[var(--muted)]">{other}</div>}
-                  <PrizeBadges prizes={prizeBadges?.[`${item.conf}:${item.manager}`]} className="mt-0.5" />
+                  {other && <div className="text-[11px] font-normal leading-tight text-[var(--muted)]">{other}</div>}
                 </td>
-                <td className="py-2 px-2 whitespace-nowrap">
-                  <div className={`font-bold ${style.text}`}>{item.totalPts.toFixed(1)}</div>
-                  <div className="text-[11px] text-[var(--muted)]">{item.pf.toFixed(1)} pts</div>
-                </td>
-                <td className="py-2 px-2 whitespace-nowrap">
-                  <div className="font-semibold">{item.overallRecord}</div>
-                  <div className="text-[11px] text-[var(--muted)]">In {item.inConfRecord} · Cross {item.interConfRecord}</div>
+                {whole && <td className="py-2 px-2"><span className={`inline-block w-11 text-center text-[11px] font-bold py-0.5 rounded-full ${style.badge}`}>{item.conf}</span></td>}
+                <td className={`py-2 px-2 whitespace-nowrap font-bold tabular-nums ${style.text}`}>{item.totalPts.toFixed(1)}</td>
+                {[['pf', item.pf, item.pfAvg], ['pa', item.paWeighted ?? item.pa, item.paWeightedAvg ?? null]].map(([key, total, avg]) => (
+                  <td key={key} className="py-2 px-2 whitespace-nowrap tabular-nums">
+                    <div className="font-semibold">{total.toFixed(1)}</div>
+                    <div className="text-[11px] text-[var(--muted)]">{avg != null ? `${avg.toFixed(1)} a week` : '—'}</div>
+                  </td>
+                ))}
+                <td className="py-2 px-2 whitespace-nowrap font-semibold tabular-nums" title={`In-conference ${item.inConfRecord} · Cross-conference ${item.interConfRecord}`}>
+                  <div className="leading-tight">{item.overallRecord}</div>
+                  <div className="text-[11px] font-normal leading-tight text-[var(--muted)]">In {item.inConfRecord} · X {item.interConfRecord}</div>
                 </td>
                 <td className="py-2 px-2"><PlayoffOddsCell item={item} /></td>
-                <td className="py-2 px-2"><SeedPill postseason={postseason} /></td>
                 <td className="py-2 px-2"><RecentForm form={item.form} /></td>
+                <td className="py-2 px-2 tabular-nums text-[var(--text2)]" title="Where this team picked in its conference draft">{item.draft != null ? `#${item.draft}` : '—'}</td>
                 <td className="py-2 px-2 tabular-nums font-semibold" title="Roster moves this season: waiver claims, free-agent adds, drops and trades">{item.moves ?? 0}</td>
                 {dramaScores && <td className="py-2 px-2 tabular-nums" title={DRAMA_TITLE}><span className={item.drama > 0 ? 'font-bold text-[var(--text)]' : 'text-[var(--muted)]'}>{item.drama}</span></td>}
-                {latestCompletedWeek < 14 && <td className="py-2 px-2"><NextOpponents next={item.next} conf={item.conf} /></td>}
               </tr>
               );
             })}
@@ -768,8 +766,8 @@ function StandingsTable({ conf, rows: standingRows, afcData, nfcData, latestComp
       {/* Compact standings: one short row per team so the whole conference fits on screen.
           Tap a team for its roster; the full stat columns stay on the desktop table. */}
       <div className={`${compact ? '' : 'md:hidden'} text-sm`}>
-        <div className={`${MOBILE_STANDINGS_GRID} bg-[var(--surface2)] border-b border-[var(--border)] py-2 text-[10px] uppercase font-semibold text-[var(--text2)]`}>
-          {[['#', 'rank'], [nameDisplayMode === 'teams' ? 'Team' : 'Manager', 'manager'], ['Record', 'overall', 'hidden sm:block'], [STANDINGS_PTS.short, 'totalPts'], ['Odds', 'playoffPct']].map(([label, key, extra = ''], i) => (
+        <div className={`${MOBILE_STANDINGS_GRID} bg-[var(--surface2)] border-b border-[var(--border)] py-2 text-[11px] uppercase font-semibold text-[var(--text2)]`}>
+          {[['#', 'rank'], [nameDisplayMode === 'teams' ? 'Team' : 'Manager', 'manager'], ['Record', 'overall', 'hidden sm:block'], [<Abbr term="LP" />, 'totalPts'], ['Playoff odds', 'playoffPct']].map(([label, key, extra = ''], i) => (
             <button key={key} type="button" onClick={() => handleSort(key)} className={`font-semibold uppercase ${extra} ${i >= 2 ? 'text-right' : 'text-left'} ${sortKey === key ? 'text-[var(--text)]' : ''}`}>
               {label}{sortKey === key && <span className="ml-0.5">{sortDir === 'desc' ? '▼' : '▲'}</span>}
             </button>
@@ -780,18 +778,21 @@ function StandingsTable({ conf, rows: standingRows, afcData, nfcData, latestComp
           const postseason = postseasonByManager.get(item.manager);
           const style = styleFor(item);
           return (
-          <div key={item.manager} className={`${MOBILE_STANDINGS_GRID} py-2.5 border-l-2 ${style.border} ${postseason?.seed <= 6 ? 'standings-playoff-team' : ''}`}
+          <div key={item.manager} className={`${MOBILE_STANDINGS_GRID} py-2 border-l-2 ${style.border} ${item.manager === myTeam ? 'bg-[var(--accent)]/10' : ''} ${postseason?.seed <= 6 ? 'standings-playoff-team' : ''}`}
             title={postseason ? `#${postseason.seed} seed today` : undefined}>
             <span className="font-bold text-[var(--text2)] tabular-nums">{item.rank}</span>
             <div className="min-w-0">
-              <div className="flex items-center gap-1 min-w-0">
-                <TeamName manager={item.manager} conf={item.conf} className="font-semibold text-[13px]" />
-                {whole && <span className={`shrink-0 text-[9px] font-bold px-1 rounded-full ${style.badge}`}>{item.conf}</span>}
+              <div className="flex items-center gap-x-1.5 min-w-0">
+                <TeamName manager={item.manager} conf={item.conf} highlightMe={false} className={`min-w-0 text-[13px] ${item.manager === myTeam ? 'font-extrabold' : 'font-semibold'}`} />
+                {whole && <span className={`shrink-0 text-center text-[11px] font-bold px-1.5 rounded-full ${style.badge}`}>{item.conf}</span>}
               </div>
-              <PrizeBadges prizes={prizeBadges?.[`${item.conf}:${item.manager}`]} className="mt-0.5" />
-              <div className="text-[10px] font-semibold uppercase tracking-wide text-[var(--muted)]">
-                <span title="Roster moves this season">Moves {item.moves ?? 0}</span>
-                {item.drama > 0 && <span title={DRAMA_TITLE}> · Drama {item.drama}</span>}
+              <div className="flex items-center justify-between gap-x-1.5 min-w-0">
+                <span className="truncate text-[11px] leading-tight text-[var(--muted)]">
+                  {compactSecondary(item.manager, item.conf)}
+                  <span title="Roster moves this season">{item.moves ?? 0} moves</span>
+                  {item.drama > 0 && <span title={DRAMA_TITLE}> · {item.drama} drama</span>}
+                </span>
+                <span className="shrink-0"><PrizeBadges inline prizes={prizeBadges?.[`${item.conf}:${item.manager}`]} /></span>
               </div>
             </div>
             <span className="hidden sm:block text-right tabular-nums font-semibold text-[var(--text2)]">{item.overallRecord}</span>
@@ -965,14 +966,14 @@ function mergeMatchupWeek(previous, week, pairs) {
   };
 }
 
-const VALID_TABS = new Set(["currentWeek", "standings", "matchups", "playoffs", "myseason", "players", "memes", "teams", "charter"]);
+const VALID_TABS = new Set(["currentWeek", "standings", "matchups", "stats", "playoffs", "myseason", "players", "memes", "teams", "charter"]);
 // Old bookmarked hashes keep landing somewhere sensible after the navigation consolidation.
 const LEGACY_TAB_PARENTS = {
-  // Graphs and trends live under Standings' "More stats".
   // The old "who are you?" landing page is gone; the header picker replaced it.
   home: "standings",
-  graphs: "standings",
-  trends: "standings",
+  // Graphs and trends live on the League's Stats page.
+  graphs: "stats",
+  trends: "stats",
   grid: "matchups",
   season: "matchups",
   league: "players",
@@ -992,7 +993,7 @@ function rawTabFromHash() {
 function weekFromHash() {
   const query = window.location.hash.slice(1).split('?')[1];
   const week = query ? Number(new URLSearchParams(query).get('week')) : null;
-  return Number.isInteger(week) && week >= 1 ? week : null;
+  return Number.isInteger(week) && week >= 1 && week <= LAST_WEEK ? week : null;
 }
 
 export default function App() {
@@ -1051,6 +1052,16 @@ export default function App() {
   // preference for the current visit, not a sticky setting that can surprise someone next time.
   const [nameDisplayMode, setNameDisplayMode] = useState('teams');
   const [selectedWeek, setSelectedWeek] = useState(() => weekFromHash() || 1);
+  // Week stepper pick: also keeps "?week=N" in the hash on the weekly pages so the link stays shareable.
+  const chooseWeek = (w) => {
+    setSelectedWeek(w);
+    const id = rawTabFromHash();
+    if (id === 'matchups' || id === 'currentWeek') window.history.replaceState(null, '', `#${id}?week=${w}`);
+  };
+  const weekSwipe = useWeekSwipe(
+    () => selectedWeek > 1 && chooseWeek(selectedWeek - 1),
+    () => selectedWeek < LAST_WEEK && chooseWeek(selectedWeek + 1)
+  );
   // Per-week, per-conference player projections. Unstarted players keep refreshing with Sleeper;
   // their individual number locks once their own NFL game has begun.
   const [pregamePlayerSnapshots, setPregamePlayerSnapshots] = useState({});
@@ -1177,8 +1188,9 @@ export default function App() {
   // (week - 1) is the latest FULLY COMPLETED week -- the freeze point for standings/records/odds.
   const [nflState, setNflState] = useState({ week: 1, seasonType: null });
   const latestCompletedWeek = Math.max(0, Math.min(SEASON_WEEKS, (nflState.week || 1) - 1));
-  const currentSleeperWeek = sleeperCurrentWeek(nflState.week, SEASON_WEEKS);
-  const defaultSelectedWeek = defaultBrowseWeek(nflState.week, SEASON_WEEKS);
+  const currentSleeperWeek = sleeperCurrentWeek(nflState.week, LAST_WEEK);
+  const defaultSelectedWeek = defaultBrowseWeek(nflState.week, LAST_WEEK);
+  const isPlayoffWeek = selectedWeek > SEASON_WEEKS;
 
   // The weekly pages are actions, not just tab labels: they reset to the useful default
   // week instead of preserving an older week the viewer browsed. On Tuesdays that is the just-
@@ -1208,8 +1220,12 @@ export default function App() {
   useEffect(() => {
     if (didSetInitialWeek.current || !hasLoadedOnce || !nflState.week) return;
     didSetInitialWeek.current = true;
-    setSelectedWeek(defaultBrowseWeek(nflState.week, SEASON_WEEKS));
+    setSelectedWeek(defaultBrowseWeek(nflState.week, LAST_WEEK));
   }, [nflState.week, hasLoadedOnce]);
+  // Only Scoreboard and Match have playoff weeks; every other page that shares the week stays in the regular season.
+  useEffect(() => {
+    if (selectedWeek > SEASON_WEEKS && activeTab !== 'matchups' && activeTab !== 'currentWeek') setSelectedWeek(SEASON_WEEKS);
+  }, [selectedWeek, activeTab]);
 
   // Sleeper failures used to be swallowed silently (empty tabs, no explanation). Track them so a
   // visible banner can say so and offer a retry, plus a "last updated" time.
@@ -1250,8 +1266,9 @@ export default function App() {
   // LENZONE's custom standings decide the playoff field, then the commissioners manually enter
   // those pairings in Sleeper. While the bracket view is open inside Standings, pull Weeks 15-17 so it becomes a
   // live scoreboard after that handoff without mixing postseason scores into regular-season PF.
+  // The Scoreboard and Match pull the same Weeks 15-17 while a playoff week is selected.
   useEffect(() => {
-    if (activeTab !== 'playoffs') return;
+    if (activeTab !== 'playoffs' && !(isPlayoffWeek && (activeTab === 'matchups' || activeTab === 'currentWeek'))) return;
     const hasAfcMap = Object.keys(afcData.rosterIdMap).length > 0;
     const hasNfcMap = Object.keys(nfcData.rosterIdMap).length > 0;
     if (!hasAfcMap || !hasNfcMap) return;
@@ -1270,7 +1287,7 @@ export default function App() {
       cancelled = true;
       stopPolling();
     };
-  }, [activeTab, afcLeagueId, nfcLeagueId, afcData.rosterIdMap, nfcData.rosterIdMap]);
+  }, [activeTab, isPlayoffWeek, afcLeagueId, nfcLeagueId, afcData.rosterIdMap, nfcData.rosterIdMap]);
 
   useEffect(() => {
     fetchPlayersDB().then(db => { setPlayersDB(db); setPlayersLoading(false); });
@@ -1339,10 +1356,11 @@ export default function App() {
     const refreshSelectedWeek = async () => {
       const hasAfcMap = Object.keys(afcData.rosterIdMap).length > 0;
       const hasNfcMap = Object.keys(nfcData.rosterIdMap).length > 0;
+      // Postseason matchups are kept apart (afcPostseason/nfcPostseason) so they never reach regular-season PF or standings.
       const [latestProjections, afcPairs, nfcPairs] = await Promise.all([
         fetchWeekProjections(SEASON_YEAR, selectedWeek),
-        hasAfcMap ? fetchWeekMatchups(afcLeagueId, selectedWeek, afcData.rosterIdMap) : Promise.resolve(null),
-        hasNfcMap ? fetchWeekMatchups(nfcLeagueId, selectedWeek, nfcData.rosterIdMap) : Promise.resolve(null)
+        hasAfcMap && selectedWeek <= SEASON_WEEKS ? fetchWeekMatchups(afcLeagueId, selectedWeek, afcData.rosterIdMap) : Promise.resolve(null),
+        hasNfcMap && selectedWeek <= SEASON_WEEKS ? fetchWeekMatchups(nfcLeagueId, selectedWeek, nfcData.rosterIdMap) : Promise.resolve(null)
       ]);
       if (cancelled) return;
       if (Object.keys(latestProjections).length > 0) {
@@ -1592,6 +1610,11 @@ export default function App() {
   // selected -- a game actually in progress right now is worth calling out on its own.
   const afcDraftSlots = getDraftSlotMap(afcDraft, afcData.rosterIdMap);
   const nfcDraftSlots = getDraftSlotMap(nfcDraft, nfcData.rosterIdMap);
+  // Draft position by team ("AFC:manager" -> slot) for the standings table's Draft column.
+  const draftSlotByTeam = new Map([
+    ...Object.entries(afcDraftSlots || {}).map(([m, slot]) => [`AFC:${m}`, slot]),
+    ...Object.entries(nfcDraftSlots || {}).map(([m, slot]) => [`NFC:${m}`, slot])
+  ]);
 
   // Ordered by real draft position (falls back to roster order pre-draft) so Week 1 pairs each
   // team against its draft-position counterpart in the other conference, per the league's design.
@@ -1715,15 +1738,55 @@ export default function App() {
     [hasStandingsData, afcStandings, nfcStandings]
   );
 
-  const isSelectedWeekFinal = selectedWeek <= latestCompletedWeek;
+  // Weeks 15-17 are final once Sleeper's week has moved past them (latestCompletedWeek stops at 14).
+  const weekDoneThrough = (week) => (week > SEASON_WEEKS ? Math.max(0, (nflState.week || 1) - 1) : latestCompletedWeek);
+  const isSelectedWeekFinal = selectedWeek <= weekDoneThrough(selectedWeek);
   const weekCrossPairs = schedule.filter(m => m.week === selectedWeek);
+
+  // Playoff weeks: the bracket games come from PlayoffsTab's buildConferenceBracket (projected seeds
+  // until Week 14 is done). Scores and lineups are Sleeper's postseason matchups, never the regular season's.
+  const playoffContext = { afcStandings, nfcStandings, afcPostseason, nfcPostseason, currentWeek: nflState.week || 1 };
+  const playoffWeek = useMemo(
+    () => (isPlayoffWeek ? playoffWeekGames(selectedWeek, playoffContext) : null),
+    [isPlayoffWeek, selectedWeek, afcStandings, nfcStandings, afcPostseason, nfcPostseason, nflState.week]
+  );
+  // One manager's bracket game that week as the same info object getIntraInfo builds for a regular
+  // game (so My Week and the lineup preview reuse their cards), or why there is none.
+  const playoffMatchFor = (manager, conf, week) => {
+    const data = playoffWeekGames(week, playoffContext);
+    const entry = data.games.find(g => g.conf === conf && (g.game.teamA?.manager === manager || g.game.teamB?.manager === manager));
+    const bye = data.byes.some(b => b.team.manager === manager);
+    const none = { intra: null, playoff: { label: null, empty: bye ? 'First-round bye this week' : 'Not in the playoffs this week' } };
+    if (!entry) {
+      // Still alive but this week's pairing waits on last week's result.
+      const pending = week > 15 && playoffWeekGames(week - 1, playoffContext).games.some(g => !g.game.advancing && (g.game.teamA?.manager === manager || g.game.teamB?.manager === manager));
+      return pending ? { intra: null, playoff: { label: null, empty: `Your Week ${week} game is set once Week ${week - 1} is decided` } } : none;
+    }
+    const label = `${conf} ${entry.round} · ${entry.toilet ? 'Toilet Bowl' : 'Winners bracket'}`;
+    const { teamA, teamB } = entry.game;
+    if (!teamA?.manager || !teamB?.manager) return { intra: null, playoff: { label, empty: `${label}: opponent is decided by the earlier round` } };
+    const view = { scoreByWeek: { [week]: {} }, scheduleByWeek: { [week]: [[teamA.manager, teamB.manager]] }, rosterSnapshotByWeek: { [week]: {} } };
+    const pair = ((conf === "AFC" ? afcPostseason : nfcPostseason)?.[week] || []).find(p => p.some(t => t.manager === teamA.manager) && p.some(t => t.manager === teamB.manager));
+    (pair || []).forEach(t => {
+      view.scoreByWeek[week][t.manager] = t.points;
+      view.rosterSnapshotByWeek[week][t.manager] = { starters: t.starters, startersPoints: t.startersPoints, playersPoints: t.playersPoints };
+    });
+    const intra = getIntraInfo(
+      manager, view, allStats, week, conf === "AFC" ? afcData : nfcData,
+      weekProjectionsByWeek[week] || weekProjections, weekDoneThrough(week), playersDB, enrichedByTeamWeek
+    );
+    return { intra, playoff: { label, empty: null } };
+  };
+  const myTeamPlayoffMatch = isPlayoffWeek && myTeamManager && myTeamConf ? playoffMatchFor(myTeamManager, myTeamConf, selectedWeek) : null;
 
   // My team's own matchups this week (same buildMatchupInfo pipeline as the Matchups tab cards),
   // used to power the "Playing ___" section on Home.
-  const myTeamIntra = myTeamManager && myTeamConf
+  const myTeamIntra = myTeamPlayoffMatch
+    ? myTeamPlayoffMatch.intra
+    : myTeamManager && myTeamConf
     ? getIntraInfo(myTeamManager, myTeamConf === "AFC" ? afcSeason : nfcSeason, allStats, selectedWeek, myTeamConfData, weekProjections, latestCompletedWeek, playersDB, enrichedByTeamWeek)
     : null;
-  const myTeamInter = myTeamManager && myTeamConf
+  const myTeamInter = myTeamPlayoffMatch ? null : myTeamManager && myTeamConf
     ? getInterInfo(myTeamManager, myTeamConf, weekCrossPairs, afcSeason, nfcSeason, allStats, selectedWeek, afcData, nfcData, weekProjections, latestCompletedWeek, playersDB, enrichedByTeamWeek)
     : null;
 
@@ -1949,18 +2012,18 @@ export default function App() {
   // Home isn't listed as a nav tab -- the header logo links there, and the header's team picker
   // covers what Home is for.
   const tabs = [
-    { id: "standings", label: "Standings", shortLabel: "Standings", icon: Trophy },
-    { id: "currentWeek", label: "My Week", shortLabel: "My Week", icon: Calendar },
-    { id: "matchups", label: "Matchups", shortLabel: "Matchups", icon: Swords },
-    // League (id "players") lives under Standings now; Playoffs took its nav spot.
+    // League covers Standings, Scoreboard (id "matchups"), Stats and Rosters & Moves (id "players");
+    // see LeagueNav. Match is your own matchup for the week.
+    { id: "standings", label: "League", shortLabel: "League", icon: Trophy, keywords: "standings table odds scoreboard matchups rosters activity draft" },
+    { id: "currentWeek", label: "Match", shortLabel: "Match", icon: Calendar, keywords: "my week matchup" },
     { id: "playoffs", label: "Playoffs", shortLabel: "Playoffs", icon: GitBranch },
     { id: "myseason", label: "My Season", shortLabel: "My Season", icon: Sparkles, keywords: "season review wrapped stats highlights" },
     // Memes is labeled with just the emoji (no icon); ariaLabel and keywords keep it findable.
     ...(MEMES_ENABLED ? [{ id: "memes", label: "🌶️", shortLabel: "🌶️", ariaLabel: "Memes", keywords: "memes gifs spicy" }] : []),
     ...(isAdmin ? [{ id: "teams", label: "MS Teams Broadcast", shortLabel: "Broadcast", icon: Megaphone }] : [])
   ];
-  // League is a sub-page of Standings, so Standings stays highlighted in the nav while it's open.
-  const isNavActive = (id) => activeTab === id || (id === "standings" && activeTab === "players");
+  // The League tab stays highlighted on all three of its pages.
+  const isNavActive = (id) => activeTab === id || (id === "standings" && (activeTab === "players" || activeTab === "matchups" || activeTab === "stats"));
 
   const settingsMenu = (
     <SettingsMenu
@@ -1985,13 +2048,14 @@ export default function App() {
     <TeamDepthChartProvider>
     <MatchupPreviewProvider>
     <div className="min-h-screen sand-bg text-[var(--text)] p-4 md:p-8 pb-[calc(7rem+env(safe-area-inset-bottom))] md:pb-24">
+      <SkyLayer />
       {/* Confetti when anyone picks their team, wherever the picker is. */}
       <div className="pointer-events-none fixed left-1/2 top-24 z-[70] h-0 w-0" aria-hidden="true"><ConfettiBurst burst={teamBurst} /></div>
       {showLoginModal && (
         <AdminLoginModal onClose={() => setShowLoginModal(false)} onSuccess={handleLoginSuccess} />
       )}
       <CommandPalette
-        tabs={[...tabs, { id: "players", label: "Rosters & Activity", shortLabel: "Rosters", icon: Users, keywords: "league activity trades waivers rosters draft player search" }]} onSelect={navigateToTab} open={commandPaletteOpen} setOpen={setCommandPaletteOpen}
+        tabs={[...tabs, { id: "matchups", label: "Scoreboard", shortLabel: "Scoreboard", icon: Swords, keywords: "matchups week games scores" }, { id: "stats", label: "Stats", shortLabel: "Stats", icon: ChartColumn, keywords: "graphs luck drama trends lineups charts league points" }, { id: "players", label: "Rosters & Moves", shortLabel: "Rosters", icon: Users, keywords: "league activity trades waivers rosters draft player search" }]} onSelect={navigateToTab} open={commandPaletteOpen} setOpen={setCommandPaletteOpen}
         playersDB={playersDB} afcManagers={afcManagers} nfcManagers={nfcManagers}
       />
       <RosterModal
@@ -2008,10 +2072,11 @@ export default function App() {
         weekProjections={weekProjections} selectedWeek={selectedWeek}
       />
       <MatchupPreviewModal
-        computeIntra={(manager, conf, week) => getIntraInfo(
+        computeIntra={(manager, conf, week) => (week > SEASON_WEEKS ? playoffMatchFor(manager, conf, week).intra : getIntraInfo(
           manager, conf === "AFC" ? afcSeason : nfcSeason, allStats, week,
           conf === "AFC" ? afcData : nfcData, weekProjections, latestCompletedWeek, playersDB, enrichedByTeamWeek
-        )}
+        ))}
+        playoffFor={(manager, conf, week) => (week > SEASON_WEEKS ? playoffMatchFor(manager, conf, week).playoff : null)}
         computeInter={(manager, conf, week) => getInterInfo(
           manager, conf, schedule.filter(m => m.week === week), afcSeason, nfcSeason, allStats, week,
           afcData, nfcData, weekProjections, latestCompletedWeek, playersDB, enrichedByTeamWeek
@@ -2023,12 +2088,12 @@ export default function App() {
 
       {/* Header Banner -- hidden on Home, which is deliberately just the "I am" picker + radial menu */}
       {activeTab !== "home" && (
-        <header className="relative z-40 max-w-7xl mx-auto bg-[var(--surface)]/60 backdrop-blur-md border border-[var(--border)]/80 rounded-2xl px-3 sm:px-5 py-2 sm:py-3 mb-6 sm:mb-8 shadow-xl">
+        <header className="relative z-40 max-w-7xl mx-auto bg-[var(--surface)]/60 backdrop-blur-md border border-[var(--border)]/80 rounded-2xl px-3 sm:px-4 py-1.5 sm:py-2 mb-3 sm:mb-4 shadow-xl">
           <div ref={headerRowRef} className="flex items-center gap-x-3 sm:gap-x-4">
             <div className="group flex items-center gap-2 sm:gap-2.5 shrink-0">
-              <AnimatedLogo sizeClass="w-9 h-9 sm:w-[4.5rem] sm:h-[4.5rem]" onClick={() => navigateToTab("standings")} />
+              <AnimatedLogo sizeClass="w-9 h-9 sm:w-12 sm:h-12" onClick={() => navigateToTab("standings")} />
               <button type="button" onClick={() => navigateToTab("standings")} className="text-left">
-                <h1 className="lenzone-title font-display text-base min-[400px]:text-lg sm:text-[1.75rem] font-extrabold tracking-tight bg-clip-text text-transparent">
+                <h1 className="lenzone-title font-display text-base min-[400px]:text-lg sm:text-2xl font-extrabold tracking-tight bg-clip-text text-transparent">
                   LENZONE 2026
                 </h1>
               </button>
@@ -2092,17 +2157,18 @@ export default function App() {
         </div>
       )}
 
-      <main className="max-w-7xl mx-auto">
-        {/* Desktop Navigation Tabs -- also hidden on Home; the radial menu is its navigation */}
+      <main className="max-w-7xl mx-auto [--sticky-top:0px] md:[--sticky-top:3rem]">
+        {/* Desktop Navigation Tabs, sticky; phones use the fixed bottom bar. Page jump bars stack under this. */}
         {activeTab !== "home" && (
-          <div className="hidden md:flex flex-wrap border-b border-[var(--border)]/80 mb-6 gap-2">
+          <div className="hidden md:flex flex-wrap sticky top-0 z-40 bg-[var(--surface)]/80 backdrop-blur-md border-b border-[var(--border)]/80 rounded-t-xl px-2 mb-4 gap-1">
             {tabs.map(tab => (
               <button
                 key={tab.id}
                 onClick={() => navigateToTab(tab.id)}
                 aria-label={tab.ariaLabel}
-                className={`flex items-center gap-2 px-5 py-3 font-semibold text-sm border-b-2 transition-all duration-200 ${
-                  isNavActive(tab.id) ? "border-[var(--accent)] text-[var(--accent)] bg-[var(--surface)]/40" : "border-transparent text-[var(--text2)] hover:text-[var(--text)]"
+                aria-current={isNavActive(tab.id) ? "page" : undefined}
+                className={`flex items-center gap-2 px-5 min-h-12 font-bold text-[15px] tracking-tight border-b-[3px] -mb-px transition-colors duration-200 ${
+                  isNavActive(tab.id) ? "border-[var(--accent)] text-[var(--accent)]" : "border-transparent text-[var(--text2)] hover:text-[var(--text)] hover:border-[var(--border2)]"
                 }`}
               >
                 {tab.label}
@@ -2114,14 +2180,11 @@ export default function App() {
         {/* First visit: the old "who are you?" landing page is a slim prompt instead. Picking a team
             (here or in the header) plays the confetti; "Just browsing" hides it for good. */}
         {hasLoadedOnce && !resolvedMyTeamManager && !isGuest && activeTab !== 'myseason' && (
-          <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--accent)]/40 bg-[var(--accent)]/10 px-4 py-3">
-            <div>
-              <p className="font-display text-base font-extrabold text-[var(--text)]">Who are you?</p>
-              <p className="text-xs text-[var(--text2)]">Pick your team to personalize My Week and My Season.</p>
-            </div>
-            <div className="flex flex-wrap items-center gap-3">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-xl border border-[var(--accent)]/40 bg-[var(--accent)]/10 px-3 py-2 sm:px-4">
+            <p className="text-sm text-[var(--text2)]"><span className="font-display text-base font-extrabold text-[var(--text)]">Who are you?</span> Pick your team to personalize Match and My Season.</p>
+            <div className="flex w-full items-center gap-3 sm:w-auto [&>div]:min-w-0 [&>div]:flex-1 sm:[&>div]:flex-none">
               <TeamPicker afcManagers={afcManagers} nfcManagers={nfcManagers} value={myTeamManager} onChange={chooseMyTeam} prefix={null} />
-              <button type="button" onClick={continueAsGuest} className="text-xs font-semibold text-[var(--text2)] underline decoration-dotted underline-offset-2 hover:text-[var(--text)]">Just browsing</button>
+              <button type="button" onClick={continueAsGuest} className="min-h-10 px-1 text-xs font-semibold text-[var(--text2)] underline decoration-dotted underline-offset-2 hover:text-[var(--text)]">Just browsing</button>
             </div>
           </div>
         )}
@@ -2139,8 +2202,9 @@ export default function App() {
         {/* TAB: CURRENT WEEK */}
         {activeTab === "currentWeek" && (
           <CurrentWeekView
-            onGoToMatchup={goToMatchup} selectedWeek={selectedWeek} onSelectWeek={setSelectedWeek}
+            onGoToMatchup={goToMatchup} selectedWeek={selectedWeek} onSelectWeek={chooseWeek}
             currentNflWeek={currentSleeperWeek} seasonWeeks={SEASON_WEEKS} isWeekFinal={isSelectedWeekFinal}
+            playoffWeeks={PLAYOFF_WEEKS} playoff={myTeamPlayoffMatch?.playoff || null}
             weeklyAwards={weeklyAwards} nflGames={enrichedNflGames}
             myTeamNflTeams={myTeamNflTeams} myTeamManager={resolvedMyTeamManager}
             myTeamIntra={myTeamIntra} myTeamInter={myTeamInter} myTeamConf={myTeamConf}
@@ -2155,42 +2219,15 @@ export default function App() {
           />
         )}
 
-        {/* TAB: STANDINGS -- chart, tables, then trends at the bottom. League and Playoffs are
-            linked from its toolbar. */}
+        {/* TAB: STANDINGS -- one toolbar row, then the table(s). */}
         {activeTab === "standings" && (
-          <div className="space-y-6">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-                <p className="text-sm font-bold">
-                  <span className="text-xs uppercase tracking-wider font-semibold text-[var(--muted)] mr-2">Season series</span>
-                  <span className={CONF_STYLES.AFC.text}>AFC {seasonRecord.afcWins}</span>
-                  <span className="text-[var(--muted)] mx-1.5">-</span>
-                  <span className={CONF_STYLES.NFC.text}>{seasonRecord.nfcWins} NFC</span>
-                  {seasonRecord.ties > 0 && <span className="text-[var(--muted)] text-xs ml-2">({seasonRecord.ties} tie{seasonRecord.ties > 1 ? "s" : ""})</span>}
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button" onClick={() => navigateToTab("players")}
-                  className="inline-flex items-center gap-2 rounded-full border px-4 py-2 text-sm font-extrabold transition-all border-[var(--border2)] bg-[var(--surface)] text-[var(--text)] hover:border-[var(--accent)] hover:text-[var(--accent)]"
-                  title="Trades and waiver activity, player search, every roster and the draft board"
-                >
-                  <Users className="w-4 h-4" /> Rosters &amp; Activity
-                </button>
-                <button
-                  type="button" onClick={() => navigateToTab("playoffs")}
-                  className="inline-flex items-center gap-2 rounded-full border px-4 py-2 text-sm font-extrabold transition-all border-[var(--border2)] bg-[var(--surface)] text-[var(--text)] hover:border-[var(--accent)] hover:text-[var(--accent)]"
-                >
-                  <GitBranch className="w-4 h-4" /> Playoffs
-                </button>
-              </div>
-            </div>
-
+          <div className="space-y-4">
               <>
-                {/* One toolbar: scope, table detail (wider screens), which conference (narrower
-                    screens, one at a time), and the rules. Then the table, the wild card race (the
-                    least obvious rule) and the chart. */}
-                <div className="flex flex-wrap items-center gap-2">
+                {/* One toolbar row: the League pages, scope, table detail (wider screens), which
+                    conference (narrower screens, one at a time), the season series and the rules.
+                    Then the table. */}
+                <div className="flex flex-wrap items-center gap-x-2 sm:gap-x-3 gap-y-2">
+                  <LeagueNav active="standings" onNavigate={navigateToTab} />
                   <StandingsScopeToggle scope={standingsScope} onChange={chooseStandingsScope} target="table" />
                   {standingsScope === "conference" && (
                     <>
@@ -2200,91 +2237,68 @@ export default function App() {
                         options={[["compact", "Compact"], ["full", "Full table"]]} />
                     </>
                   )}
-                  <button
-                    type="button" onClick={() => setShowStandingsRules(v => !v)} aria-expanded={showStandingsRules}
-                    className="ml-auto inline-flex items-center gap-1.5 rounded-full px-2 py-1 text-xs font-semibold text-[var(--text2)] hover:text-[var(--text)]"
-                  >
-                    <Info className="w-4 h-4" /> How it works
-                  </button>
+                  <div className="ml-auto flex items-center gap-2">
+                    <p className="text-xs font-semibold text-[var(--muted)]" title="AFC vs. NFC season series">
+                      Season series{' '}
+                      <span className={CONF_STYLES.AFC.text}>AFC {seasonRecord.afcWins}</span>
+                      <span className="mx-1">-</span>
+                      <span className={CONF_STYLES.NFC.text}>{seasonRecord.nfcWins} NFC</span>
+                      {seasonRecord.ties > 0 && <span className="ml-1">({seasonRecord.ties} tie{seasonRecord.ties > 1 ? "s" : ""})</span>}
+                      {standingsScope === "conference" && <span className="hidden sm:inline">{latestCompletedWeek >= 14 ? ' · Final regular season' : ` · Through Week ${latestCompletedWeek}`}</span>}
+                    </p>
+                    <button
+                      type="button" onClick={() => setShowStandingsRules(v => !v)} aria-expanded={showStandingsRules}
+                      aria-label="How standings work" title="How standings work"
+                      className={`grid h-10 w-10 place-items-center rounded-lg transition-colors hover:text-[var(--text)] ${showStandingsRules ? 'bg-[var(--surface2)] text-[var(--text)]' : 'text-[var(--text2)]'}`}
+                    >
+                      <Info className="w-5 h-5" />
+                    </button>
+                  </div>
                 </div>
                 {showStandingsRules && <StandingsRules />}
                 {standingsScope === "league" ? (
-                  <section className="space-y-4">
-                    <div data-standings-anchor="table" className="scroll-mt-24">
+                  <div data-standings-anchor="table" className="scroll-mt-24">
                     <StandingsTable conf={null}
                       rows={[...afcStandings, ...nfcStandings].sort((a, b) => b.totalPts - a.totalPts || b.pfAvg - a.pfAvg).map((row, i) => ({ ...row, rank: i + 1 }))}
-                      afcData={afcData} nfcData={nfcData} latestCompletedWeek={latestCompletedWeek} prizeBadges={prizeBadges} dramaScores={dramaScoreByTeam} />
+                      afcData={afcData} nfcData={nfcData} latestCompletedWeek={latestCompletedWeek} prizeBadges={prizeBadges} dramaScores={dramaScoreByTeam} draftSlots={draftSlotByTeam} />
                     <BadgeKey />
-                    </div>
-                    <div className="grid gap-4 lg:grid-cols-2">
-                      <WildcardRace rows={afcStandings} conf="AFC" latestCompletedWeek={latestCompletedWeek} />
-                      <WildcardRace rows={nfcStandings} conf="NFC" latestCompletedWeek={latestCompletedWeek} />
-                    </div>
-                    <div data-standings-anchor="chart" className="scroll-mt-24">
-                      <StandingsBarChart
-                        afcStandings={afcStandings} nfcStandings={nfcStandings}
-                        logoMap={teamLogoMap} mode="combined"
-                        headerExtra={<StandingsScopeToggle scope={standingsScope} onChange={chooseStandingsScope} target="chart" />}
-                      />
-                    </div>
-                  </section>
+                  </div>
                 ) : (
-                  <section className="space-y-4">
+                  <div>
                     <div data-standings-anchor="table" className={`scroll-mt-24 grid gap-4 ${standingsDetail === "compact" ? "lg:grid-cols-2" : ""}`}>
                       {["AFC", "NFC"].map(conf => (
                         <div key={conf} className={`min-w-0 ${conf === standingsConf ? "" : "hidden lg:block"}`}>
-                          <StandingsTable conf={conf} compact={standingsDetail === "compact"} rows={conf === "AFC" ? afcStandings : nfcStandings}
-                            afcData={afcData} nfcData={nfcData} latestCompletedWeek={latestCompletedWeek} prizeBadges={prizeBadges} dramaScores={dramaScoreByTeam} />
+                          <StandingsTable conf={conf} compact={standingsDetail === "compact"} hideWeek rows={conf === "AFC" ? afcStandings : nfcStandings}
+                            afcData={afcData} nfcData={nfcData} latestCompletedWeek={latestCompletedWeek} prizeBadges={prizeBadges} dramaScores={dramaScoreByTeam} draftSlots={draftSlotByTeam} />
                         </div>
                       ))}
                     </div>
                     <BadgeKey />
-                    <div className="grid gap-4 lg:grid-cols-2">
-                      {["AFC", "NFC"].map(conf => (
-                        <div key={conf} className={conf === standingsConf ? "" : "hidden lg:block"}>
-                          <WildcardRace rows={conf === "AFC" ? afcStandings : nfcStandings} conf={conf} latestCompletedWeek={latestCompletedWeek} />
-                        </div>
-                      ))}
-                    </div>
-                    {["AFC", "NFC"].map(conf => (
-                      <div key={conf} data-standings-anchor={conf === standingsConf ? "chart" : undefined}
-                        className={`scroll-mt-24 ${conf === standingsConf ? "" : "hidden lg:block"}`}>
-                        <StandingsBarChart
-                          afcStandings={afcStandings} nfcStandings={nfcStandings} confFilter={conf}
-                          logoMap={teamLogoMap} mode="segregated"
-                          headerExtra={<StandingsScopeToggle scope={standingsScope} onChange={chooseStandingsScope} target="chart" />}
-                        />
-                      </div>
-                    ))}
-                  </section>
-                )}
-                {/* The graphs (meters, heat map, trends, weekly fun charts) stay one tap away so the
-                    page itself is just the standings. */}
-                <details className="group">
-                  <summary className="cursor-pointer list-none flex items-center justify-between gap-2 bg-[var(--surface)] border border-[var(--border)] rounded-xl px-4 py-3 text-sm font-bold shadow-sm">
-                    More stats and graphs
-                    <span className="text-xs font-semibold text-[var(--muted)] group-open:hidden">Show</span>
-                    <span className="text-xs font-semibold text-[var(--muted)] hidden group-open:inline">Hide</span>
-                  </summary>
-                  <div className="mt-6">
-                    <GraphsTab
-                      luck={funLuck} drama={dramaBoard} heat={funHeat} completedWeeks={completedWeeks}
-                      fleece={funFleece} sitStart={funSitStart} boomBust={funBoomBust} seasonBoom={funSeasonBoom} waiver={funWaiver} draft={funDraft} playersLoading={playersLoading}
-                      standingsHistory={standingsHistory} weeklyPfPaHistory={weeklyPfPaHistory}
-                      afcManagers={afcManagers} nfcManagers={nfcManagers}
-                      hexColorMap={teamHexColorMap} latestCompletedWeek={latestCompletedWeek}
-                      selectedWeek={selectedWeek} onSelectWeek={setSelectedWeek} seasonWeeks={SEASON_WEEKS}
-                      currentWeek={currentSleeperWeek} isWeekFinal={isSelectedWeekFinal}
-                      weekRows={funWeekRows} logoMap={teamLogoMap} pregameScores={pregameScoreByManager}
-                    />
                   </div>
-                </details>
+                )}
               </>
-
           </div>
         )}
 
-        {/* TAB: PLAYOFFS -- the race (odds, clinches, Win & In, wild card), then the brackets. */}
+        {/* TAB: STATS -- the League Points chart, then the meters, trends and weekly charts. */}
+        {activeTab === "stats" && (
+          <div className="space-y-4">
+            <LeagueNav active="stats" onNavigate={navigateToTab} />
+            <GraphsTab
+              afcStandings={afcStandings} nfcStandings={nfcStandings}
+              scope={standingsScope} onScopeChange={(scope) => chooseStandingsScope(scope, null)}
+              confPick={standingsConf} onConfPick={setStandingsConfPick}
+              luck={funLuck} drama={dramaBoard} heat={funHeat} completedWeeks={completedWeeks}
+              fleece={funFleece} sitStart={funSitStart} boomBust={funBoomBust} seasonBoom={funSeasonBoom} waiver={funWaiver} draft={funDraft} playersLoading={playersLoading}
+              standingsHistory={standingsHistory} weeklyPfPaHistory={weeklyPfPaHistory}
+              afcManagers={afcManagers} nfcManagers={nfcManagers}
+              hexColorMap={teamHexColorMap} latestCompletedWeek={latestCompletedWeek}
+              logoMap={teamLogoMap}
+            />
+          </div>
+        )}
+
+        {/* TAB: PLAYOFFS -- one view at a time (Bracket | Race | Toilet Bowl); the Race view is the children below. */}
         {activeTab === "playoffs" && (
           <div className="max-w-7xl mx-auto w-full space-y-6">
             {!hasStandingsData ? (
@@ -2294,7 +2308,7 @@ export default function App() {
               </div>
             ) : (
               <>
-                {/* The winners bracket leads; the race cards render right under it (PlayoffsTab children). */}
+                {/* PlayoffsTab owns the switcher and the brackets; the race view is passed in as children. */}
                 <PlayoffsTab
                   afcStandings={afcStandings} nfcStandings={nfcStandings}
                   afcPostseason={afcPostseason} nfcPostseason={nfcPostseason}
@@ -2302,13 +2316,10 @@ export default function App() {
                 >
                   <div className="space-y-6">
                     {latestCompletedWeek < SEASON_WEEKS && <WinAndIn teams={winAndIn} week={latestCompletedWeek + 1} />}
-                    <div className="grid gap-4 lg:grid-cols-2">
-                      <PlayoffRace rows={nfcStandings} conf="NFC" />
-                      <PlayoffRace rows={afcStandings} conf="AFC" />
-                    </div>
-                    <div className="grid gap-4 lg:grid-cols-2">
-                      <LastSpots rows={nfcStandings} conf="NFC" latestCompletedWeek={latestCompletedWeek} />
-                      <LastSpots rows={afcStandings} conf="AFC" latestCompletedWeek={latestCompletedWeek} />
+                    <p className="-mt-3 text-xs text-[var(--muted)]">Seeds 1–5 go to the most <Abbr term="LP" />; seed 6 is the wild card, the most <Abbr term="PF" /> outside the top 5. Notes under a team show its gap to those spots.</p>
+                    <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
+                      <PlayoffRace rows={nfcStandings} conf="NFC" latestCompletedWeek={latestCompletedWeek} />
+                      <PlayoffRace rows={afcStandings} conf="AFC" latestCompletedWeek={latestCompletedWeek} />
                     </div>
                     {rootingGuide && (
                       <WhoToRootFor
@@ -2339,6 +2350,7 @@ export default function App() {
               afcRosterIdMap={afcData.rosterIdMap} nfcRosterIdMap={nfcData.rosterIdMap}
               afcData={afcData} nfcData={nfcData} projectionsByWeek={weekProjectionsByWeek} nflByTeamWeek={nflSchedule.byTeamWeek}
               weekStats={seasonStats.byWeek} statsLoaded={seasonStats.throughWeek === latestCompletedWeek && seasonStats.keySig === scoredKeySig}
+              draftSlots={draftSlotByTeam}
             />
           </Suspense>
         )}
@@ -2346,47 +2358,58 @@ export default function App() {
         {/* TAB: MATCHUPS -- the week's games (tap one for both lineups), the scores chart, then the
             full-season schedule grid, one per conference. */}
         {activeTab === "matchups" && (
-          <div className="space-y-8 max-w-7xl mx-auto w-full">
-            <div className="flex flex-wrap items-end gap-4 bg-[var(--surface)]/60 border border-[var(--border)]/80 p-4 rounded-xl">
-              <div>
-                <label htmlFor="matchups-week" className="tracking-wider text-xs uppercase font-semibold text-[var(--text2)] block mb-1">Week</label>
-                <select
-                  id="matchups-week"
-                  value={selectedWeek}
-                  onChange={(e) => setSelectedWeek(Number(e.target.value))}
-                  className="bg-[var(--bg)] border border-[var(--border)]/80 text-sm rounded-lg px-3 py-2 text-[var(--text)]"
-                >
-                  {Array.from({ length: SEASON_WEEKS }, (_, i) => i + 1).map(w => (
-                    <option key={w} value={w}>Week {w}{w === currentSleeperWeek ? " (current)" : ""}</option>
-                  ))}
-                </select>
-              </div>
-              {isSelectedWeekFinal && weekRecord.counted > 0 && (
-                <div className="ml-auto">
-                  <span className="tracking-wider text-xs uppercase font-semibold text-[var(--muted)] block mb-1">Week {selectedWeek} AFC vs NFC</span>
-                  <p className="text-lg font-extrabold">
-                    <span className={CONF_STYLES.AFC.text}>AFC {weekRecord.afcWins}</span>
-                    <span className="text-[var(--muted)] mx-2">-</span>
-                    <span className={CONF_STYLES.NFC.text}>{weekRecord.nfcWins} NFC</span>
-                    {weekRecord.ties > 0 && <span className="text-[var(--muted)] text-xs ml-2">({weekRecord.ties} tie{weekRecord.ties > 1 ? "s" : ""})</span>}
-                  </p>
-                </div>
+          <div className="space-y-6 max-w-7xl mx-auto w-full" {...weekSwipe}>
+            <LeagueNav active="matchups" onNavigate={navigateToTab} />
+            <JumpBar prefix="sb-" label="Jump to a Scoreboard section" items={isPlayoffWeek ? [['games', 'Games'], ['grid', 'Season grid']] : [['games', 'Games'], ['scores', 'Scores chart'], ['highlights', 'Week highlights'], ['grid', 'Season grid']]} />
+            <div id="sb-games" className="space-y-3 scroll-mt-[calc(var(--sticky-top,0px)+3rem)]">
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+              <WeekStepper week={selectedWeek} weeks={SEASON_WEEKS} onChange={chooseWeek} current={currentSleeperWeek} ariaLabel="Week" playoffWeeks={PLAYOFF_WEEKS} />
+              {!isPlayoffWeek && isSelectedWeekFinal && weekRecord.counted > 0 && (
+                <p className="text-base font-extrabold" title={`Week ${selectedWeek} AFC vs NFC`}>
+                  <span className={CONF_STYLES.AFC.text}>AFC {weekRecord.afcWins}</span>
+                  <span className="text-[var(--muted)] mx-2">-</span>
+                  <span className={CONF_STYLES.NFC.text}>{weekRecord.nfcWins} NFC</span>
+                  {weekRecord.ties > 0 && <span className="text-[var(--muted)] text-xs ml-2">({weekRecord.ties} tie{weekRecord.ties > 1 ? "s" : ""})</span>}
+                </p>
               )}
             </div>
 
+            {playoffWeek ? (
+              <PlayoffWeekGames
+                week={selectedWeek} data={playoffWeek} projected={projectedScoreByManager}
+                seedsLocked={latestCompletedWeek >= SEASON_WEEKS} myTeam={resolvedMyTeamManager}
+              />
+            ) : (
             <WeekGames
               week={selectedWeek} afcSeason={afcSeason} nfcSeason={nfcSeason} crossPairs={weekCrossPairs}
               projected={projectedScoreByManager} isFinal={isSelectedWeekFinal}
               myTeam={resolvedMyTeamManager}
             />
+            )}
+            </div>
 
+            {isPlayoffWeek ? (
+              <p className="text-xs text-[var(--muted)] italic">The scores chart and week highlights cover the 14-game regular season, so they are hidden for playoff weeks. The season grid below is the regular-season schedule.</p>
+            ) : (
+            <>
+            <div id="sb-scores" className="scroll-mt-[calc(var(--sticky-top,0px)+3rem)]">
             <WeeklyScoresBarChart
               afcManagers={afcManagers} nfcManagers={nfcManagers} afcSeason={afcSeason} nfcSeason={nfcSeason}
               afcData={afcData} nfcData={nfcData} playersDB={playersDB}
               schedule={schedule} week={selectedWeek} logoMap={teamLogoMap}
               projectedScores={projectedScoreByManager} pregameScores={pregameScoreByManager} isWeekFinal={isSelectedWeekFinal}
             />
+            </div>
 
+            <div id="sb-highlights" className="scroll-mt-[calc(var(--sticky-top,0px)+3rem)]">
+            <Suspense fallback={<SkeletonRows rows={3} />}>
+              <WeekHighlights week={selectedWeek} isWeekFinal={isSelectedWeekFinal} rows={funWeekRows} logoMap={teamLogoMap} pregameScores={pregameScoreByManager} />
+            </Suspense>
+            </div>
+            </>
+            )}
+
+            <div id="sb-grid" className="space-y-6 scroll-mt-[calc(var(--sticky-top,0px)+3rem)]">
             {["AFC", "NFC"].map(conf => (
               <SeasonGridTab
                 key={conf}
@@ -2395,34 +2418,22 @@ export default function App() {
                 afcManagers={afcManagers} nfcManagers={nfcManagers}
                 seasonWeeks={SEASON_WEEKS} currentWeek={nflState.week}
                 latestCompletedWeek={latestCompletedWeek}
-                logoMap={teamLogoMap} weekDateLabels={weekDateLabels} focusWeek={selectedWeek}
+                logoMap={teamLogoMap} weekDateLabels={weekDateLabels} focusWeek={isPlayoffWeek ? null : selectedWeek}
               />
             ))}
+            </div>
           </div>
         )}
 
         {/* TAB: LEAGUE (id "players") -- league activity, player search, rosters and the draft board. */}
         {activeTab === "players" && (
-          <div className="space-y-6">
-              <button type="button" onClick={() => navigateToTab("standings")}
-                className="inline-flex items-center gap-1.5 text-sm font-bold text-[var(--text2)] hover:text-[var(--accent)]">
-                ← Standings <span className="text-[var(--muted)] font-semibold">/ League</span>
-              </button>
+          <div className="space-y-4">
+              <div className="space-y-2">
+                <LeagueNav active="players" onNavigate={navigateToTab} />
+                <TabBar ariaLabel="Rosters and activity" value={playersSubTab} onChange={setPlayersSubTab}
+                  options={[["activity", "Activity", Activity], ["search", "Player Search", Search], ["rosters", "Rosters", Users], ["draft", "Draft Board", ListOrdered]].map(([value, label, icon]) => ({ value, label, icon }))} />
+              </div>
               <div className="space-y-6">
-                <div className="inline-flex bg-[var(--surface)]/60 backdrop-blur-md border border-[var(--border)]/80 rounded-xl p-1 gap-1 flex-wrap">
-                  {[["activity", "Activity", Activity], ["search", "Player Search", Search], ["rosters", "Rosters", Users], ["draft", "Draft Board", ListOrdered]].map(([key, label, Icon]) => (
-                    <button
-                      key={key}
-                      onClick={() => setPlayersSubTab(key)}
-                      className={`flex items-center gap-2 px-4 py-2 rounded-lg font-semibold text-sm transition-all duration-200 ${
-                        playersSubTab === key ? "bg-[var(--accent)] text-[var(--accent-text)]" : "text-[var(--text2)] hover:text-[var(--text)]"
-                      }`}
-                    >
-                      <Icon className="w-4 h-4" />
-                      {label}
-                    </button>
-                  ))}
-                </div>
 
                 {playersSubTab === "search" && (
                   <PlayersTab
@@ -2479,7 +2490,7 @@ export default function App() {
         {/* TAB: MS TEAMS RECAP (admin only) */}
         {activeTab === "teams" && isAdmin && (
           <div className="space-y-6">
-          <div className="bg-[var(--surface)] border border-[var(--border)] rounded-xl p-4 flex flex-wrap items-end gap-3">
+          <div className="bg-[var(--surface)] border border-[var(--border)] rounded-xl shadow-sm p-3 sm:p-4 flex flex-wrap items-end gap-3">
             <div>
               <label htmlFor="afc-league-id" className="block text-xs uppercase tracking-wider font-semibold text-[var(--muted)] mb-1">AFC Sleeper league ID</label>
               <input
@@ -2497,37 +2508,36 @@ export default function App() {
               />
             </div>
           </div>
-          <div className="bg-[var(--surface)]/60 backdrop-blur-md border border-[var(--border)]/80 rounded-xl p-6 space-y-4">
-            <div>
-              <h2 className="text-xl font-bold mb-2 text-[var(--text)]">MS Teams Weekly Broadcast Generator</h2>
-              <p className="text-sm text-[var(--text2)]">A Teams-ready recap built from the selected week's real results: awards, top players, player trophies, and that week's trades. Copy the text, then paste in the graphs below.</p>
+          <div className="bg-[var(--surface)] border border-[var(--border)] rounded-xl shadow-sm overflow-hidden">
+            <div className="flex flex-col items-start gap-x-3 gap-y-2 border-b border-[var(--border)] px-3 py-2 sm:px-4">
+              <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+                <h2 className="font-display text-lg font-bold leading-tight text-[var(--text)]">Teams recap</h2>
+                <span className="text-xs font-semibold text-[var(--muted)]">Awards, top players, trophies and trades for the week</span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  aria-label="Recap week"
+                  value={selectedWeek}
+                  onChange={(event) => setSelectedWeek(Number(event.target.value))}
+                  className="min-h-10 bg-[var(--bg)] border border-[var(--border)] text-sm font-bold rounded-lg px-2 text-[var(--text)]"
+                >
+                  {Array.from({ length: SEASON_WEEKS }, (_, index) => index + 1).map(week => (
+                    <option key={week} value={week}>Week {week}{week === currentSleeperWeek ? " (current)" : ""}</option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={copyBroadcast}
+                  disabled={broadcastCopyState === 'copying'}
+                  className="inline-flex min-h-10 items-center gap-1.5 text-sm font-semibold px-3 rounded-lg border border-[var(--border)] bg-[var(--surface2)] text-[var(--text2)] hover:text-[var(--text)] hover:border-[var(--border2)] transition-colors disabled:opacity-60"
+                >
+                  {broadcastCopyState === 'copied' ? <Check className="w-3.5 h-3.5 text-[var(--pos)]" /> : broadcastCopyState === 'error' ? <X className="w-3.5 h-3.5 text-[var(--neg)]" /> : <Copy className="w-3.5 h-3.5" />}
+                  {broadcastCopyState === 'copying' ? 'Copying…' : broadcastCopyState === 'copied' ? 'Copied!' : broadcastCopyState === 'error' ? "Couldn't copy" : 'Copy for MS Teams'}
+                </button>
+              </div>
             </div>
-
-            <div className="flex items-center gap-2">
-              <label className="tracking-wider text-xs uppercase font-semibold text-[var(--muted)]">Recap Week</label>
-              <select
-                value={selectedWeek}
-                onChange={(event) => setSelectedWeek(Number(event.target.value))}
-                className="bg-[var(--bg)] border border-[var(--border)]/80 text-sm font-bold rounded-lg px-2 py-1 text-[var(--text)]"
-              >
-                {Array.from({ length: SEASON_WEEKS }, (_, index) => index + 1).map(week => (
-                  <option key={week} value={week}>Week {week}{week === currentSleeperWeek ? " (current)" : ""}</option>
-                ))}
-              </select>
-            </div>
-
-            <div className="flex justify-end">
-              <button
-                type="button"
-                onClick={copyBroadcast}
-                disabled={broadcastCopyState === 'copying'}
-                className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg border border-[var(--border)]/80 bg-[var(--surface2)] text-[var(--text2)] hover:text-[var(--text)] hover:border-[var(--border2)] transition-all duration-200 disabled:opacity-60"
-              >
-                {broadcastCopyState === 'copied' ? <Check className="w-3.5 h-3.5 text-[var(--pos)]" /> : broadcastCopyState === 'error' ? <X className="w-3.5 h-3.5 text-[var(--neg)]" /> : <Copy className="w-3.5 h-3.5" />}
-                {broadcastCopyState === 'copying' ? 'Copying…' : broadcastCopyState === 'copied' ? 'Copied!' : broadcastCopyState === 'error' ? "Couldn't copy" : 'Copy for MS Teams'}
-              </button>
-            </div>
-            <pre className="bg-[var(--bg)] p-4 rounded-lg border border-[var(--border)]/80 text-xs font-mono text-[var(--text)] whitespace-pre-wrap select-all">{broadcastText}</pre>
+            <div className="space-y-4 p-3 sm:p-4">
+            <pre className="bg-[var(--bg)] p-3 rounded-lg text-xs font-mono text-[var(--text)] whitespace-pre-wrap select-all">{broadcastText}</pre>
 
             <Suspense fallback={<SkeletonRows rows={5} />}>
               <BroadcastGraphs
@@ -2542,32 +2552,35 @@ export default function App() {
                 fleece={funFleece} sitStart={funSitStart} boomBust={funBoomBust} seasonBoom={funSeasonBoom} waiver={funWaiver} draft={funDraft}
               />
             </Suspense>
+            </div>
           </div>
           </div>
         )}
 
         {/* TAB: CHARTER */}
         {activeTab === "charter" && (
-          <div className="bg-[var(--surface)]/60 backdrop-blur-md border border-[var(--border)]/80 rounded-xl p-6 space-y-4 text-[var(--text2)] text-sm">
-            <div className="flex items-center justify-between">
-              <h2 className="text-xl font-bold text-[var(--text)]">Official LENZONE 2026 Charter</h2>
+          <div className="bg-[var(--surface)] border border-[var(--border)] rounded-xl shadow-sm overflow-hidden text-[var(--text2)] text-sm">
+            <div className="flex items-center justify-between gap-3 border-b border-[var(--border)] px-3 py-2 sm:px-4">
+              <h2 className="font-display text-lg font-bold leading-tight text-[var(--text)]">Official LENZONE 2026 Charter</h2>
               {isAdmin && (
                 <Button onClick={saveCharter}>Save</Button>
               )}
             </div>
 
+            <div className="p-3 sm:p-4">
             {isAdmin ? (
               <textarea
                 value={charterDraft}
                 onChange={(e) => setCharterDraft(e.target.value)}
                 rows={10}
-                className="w-full bg-[var(--bg)] border border-[var(--border)]/80 rounded-lg p-4 text-sm text-[var(--text2)] focus:outline-none focus:border-[var(--accent)]"
+                className="w-full bg-[var(--bg)] border border-[var(--border)] rounded-lg p-3 text-sm text-[var(--text2)] focus:outline-none focus:border-[var(--accent)]"
               />
             ) : (
-              <div className="whitespace-pre-wrap p-4 bg-[var(--bg)] rounded-lg border-l-4 border-[var(--accent)]">
+              <div className="whitespace-pre-wrap">
                 {charterText}
               </div>
             )}
+            </div>
           </div>
         )}
         </Suspense>

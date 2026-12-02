@@ -1,8 +1,11 @@
-// Generates the seasonal background scenes (one night + one day version per season) that
-// index.css shows along the bottom of the page. Run from lenzone-react/:
+// Generates the Solana Beach / North County San Diego seasonal scenes (one night + one day version
+// per season) that index.css shows along the bottom of the page. Run from lenzone-react/:
 //   node scripts/season-scenes.mjs
-// Writes public/seasons/<season>-night.svg and <season>-day.svg. Every scene is a 1600x360
-// silhouette strip anchored to the bottom edge; the moon, stars and snowfall come from CSS.
+// Writes public/seasons/<season>-night.svg and <season>-day.svg for: frost, snowgame, sdpalms,
+// sdparade, newyear. Every scene is a 1600x360 flat illustration anchored to the bottom edge;
+// the sun/moon, stars and snowfall come from CSS. The fall scenes live in season-scenes-fall.mjs.
+// Twinkling lights and drifting fog use tiny CSS animations inside the SVG and stop for
+// prefers-reduced-motion.
 import { mkdirSync, writeFileSync } from 'node:fs';
 
 const OUT = process.argv[2] || 'public/seasons';
@@ -13,124 +16,26 @@ let seed = 1;
 const reseed = n => { seed = n; };
 const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 const between = (a, b) => a + rand() * (b - a);
-const pick = list => list[Math.floor(rand() * list.length)];
 const r1 = n => Math.round(n * 10) / 10;
-
-// A smooth hill line across the full width. Returns the filled path plus a height lookup so
-// trees and buildings can sit on it.
-function hills(y, amp, waves, phase) {
-  const at = x => y + amp * (0.6 * Math.sin((x / W) * Math.PI * 2 * waves + phase) + 0.4 * Math.sin((x / W) * Math.PI * 2 * waves * 2.3 + phase * 1.7));
-  const pts = [];
-  for (let x = -40; x <= W + 40; x += 40) pts.push([x, at(x)]);
-  let d = `M${pts[0][0]} ${r1(pts[0][1])}`;
-  for (let i = 1; i < pts.length - 1; i++) {
-    const [x, yy] = pts[i], [nx, ny] = pts[i + 1];
-    d += ` Q${x} ${r1(yy)} ${r1((x + nx) / 2)} ${r1((yy + ny) / 2)}`;
-  }
-  d += ` L${W + 40} ${H} L-40 ${H} Z`;
-  return { d, at };
-}
-const fillPath = (d, fill, extra = '') => `<path fill="${fill}" ${extra} d="${d}"/>`;
 
 const glowDefs = (id, color, opacity) => `<radialGradient id="${id}">
       <stop offset="0" stop-color="${color}" stop-opacity="${opacity}"/>
       <stop offset="1" stop-color="${color}" stop-opacity="0"/>
     </radialGradient>`;
 
-// ---- Shapes --------------------------------------------------------------------------------
+// ---- Geometry helpers ----------------------------------------------------------------------
 
-const pine = (x, base, h, fill, snow) => {
-  const w = h * 0.5;
-  let s = `<rect x="${r1(x - h * 0.03)}" y="${r1(base - h * 0.14)}" width="${r1(h * 0.06)}" height="${r1(h * 0.14)}" fill="${fill}"/>`;
-  [[0.12, 1, 0.55], [0.35, 0.8, 0.75], [0.58, 0.58, 1]].forEach(([b, wf, t]) => {
-    const yb = base - h * b, yt = base - h * t, hw = (w / 2) * wf;
-    s += `<path fill="${fill}" d="M${r1(x - hw)} ${r1(yb)} L${r1(x)} ${r1(yt)} L${r1(x + hw)} ${r1(yb)} Z"/>`;
-    if (snow) s += `<path fill="${snow}" d="M${r1(x - hw * 0.45)} ${r1(yt + (yb - yt) * 0.55)} L${r1(x)} ${r1(yt)} L${r1(x + hw * 0.45)} ${r1(yt + (yb - yt) * 0.55)} Q${r1(x)} ${r1(yt + (yb - yt) * 0.4)} ${r1(x - hw * 0.45)} ${r1(yt + (yb - yt) * 0.55)} Z"/>`;
-  });
-  return s;
+// The bluff-top profile (x, y). Tall on the left, sloping down to the beach in the middle.
+const BLUFF = [[-40, 198], [100, 194], [260, 200], [420, 222], [540, 250], [640, 280], [720, 306], [800, 324], [900, 330]];
+const bluffAt = x => {
+  for (let i = 1; i < BLUFF.length; i++) if (x <= BLUFF[i][0]) { const [x0, y0] = BLUFF[i - 1], [x1, y1] = BLUFF[i]; return y0 + ((x - x0) / (x1 - x0)) * (y1 - y0); }
+  return 330;
 };
-
-const roundTree = (x, base, h, trunk, leaves) => {
-  let s = `<path fill="${trunk}" d="M${r1(x - 4)} ${base} L${r1(x - 2)} ${r1(base - h * 0.55)} L${r1(x + 2)} ${r1(base - h * 0.55)} L${r1(x + 4)} ${base} Z"/>`;
-  [[0, 0.72, 0.3], [-0.18, 0.6, 0.22], [0.2, 0.62, 0.22], [0.02, 0.9, 0.2]].forEach(([dx, dy, rr], i) => {
-    s += `<circle cx="${r1(x + dx * h)}" cy="${r1(base - dy * h)}" r="${r1(rr * h)}" fill="${leaves[i % leaves.length]}"/>`;
-  });
-  return s;
+const smoothLine = pts => {
+  let d = `M${pts[0][0]} ${r1(pts[0][1])}`;
+  for (let i = 1; i < pts.length - 1; i++) d += ` Q${pts[i][0]} ${r1(pts[i][1])} ${r1((pts[i][0] + pts[i + 1][0]) / 2)} ${r1((pts[i][1] + pts[i + 1][1]) / 2)}`;
+  return d + ` L${pts[pts.length - 1][0]} ${r1(pts[pts.length - 1][1])}`;
 };
-
-const leaf = (x, y, r, rot, fill) =>
-  `<path transform="translate(${r1(x)} ${r1(y)}) rotate(${Math.round(rot)})" fill="${fill}" d="M0 ${-r} C${r1(r * 0.8)} ${r1(-r * 0.4)} ${r1(r * 0.8)} ${r1(r * 0.4)} 0 ${r} C${r1(-r * 0.8)} ${r1(r * 0.4)} ${r1(-r * 0.8)} ${r1(-r * 0.4)} 0 ${-r} Z"/>`;
-
-const haybale = (x, base, r, body, ring) =>
-  `<g><rect x="${x - r * 1.1}" y="${base - r * 2}" width="${r * 1.6}" height="${r * 2}" rx="${r * 0.3}" fill="${body}"/>
-    <circle cx="${x + r * 0.5}" cy="${base - r}" r="${r}" fill="${body}"/>
-    <circle cx="${x + r * 0.5}" cy="${base - r}" r="${r * 0.62}" fill="none" stroke="${ring}" stroke-width="2"/>
-    <circle cx="${x + r * 0.5}" cy="${base - r}" r="${r * 0.28}" fill="none" stroke="${ring}" stroke-width="2"/></g>`;
-
-const cornstalk = (x, base, h, c) =>
-  `<g fill="none" stroke="${c}" stroke-linecap="round">
-    <path stroke-width="3" d="M${x} ${base} C${x + 2} ${base - h * 0.5} ${x - 2} ${base - h * 0.8} ${x + 3} ${base - h}"/>
-    <path stroke-width="2.5" d="M${x} ${r1(base - h * 0.35)} C${x + 14} ${r1(base - h * 0.5)} ${x + 22} ${r1(base - h * 0.45)} ${x + 28} ${r1(base - h * 0.3)}"/>
-    <path stroke-width="2.5" d="M${x} ${r1(base - h * 0.55)} C${x - 12} ${r1(base - h * 0.7)} ${x - 20} ${r1(base - h * 0.66)} ${x - 26} ${r1(base - h * 0.5)}"/>
-    <path stroke-width="2" d="M${x + 1} ${r1(base - h * 0.75)} C${x + 10} ${r1(base - h * 0.88)} ${x + 16} ${r1(base - h * 0.86)} ${x + 20} ${r1(base - h * 0.76)}"/>
-  </g>`;
-
-const fence = (x1, x2, at, c) => {
-  let s = `<g fill="${c}">`;
-  for (let x = x1; x <= x2; x += 34) s += `<rect x="${x}" y="${r1(at(x) - 26)}" width="4" height="28"/>`;
-  s += `</g><g fill="none" stroke="${c}" stroke-width="3">`;
-  for (const off of [18, 8]) {
-    let d = '';
-    for (let x = x1; x <= x2 + 4; x += 17) d += `${d ? 'L' : 'M'}${x} ${r1(at(x) - off)} `;
-    s += `<path d="${d}"/>`;
-  }
-  return s + '</g>';
-};
-
-// Gable house with lit windows; `snow` adds a white roof.
-const house = (x, base, w, h, c, snow) => {
-  const roofTop = base - h - w * 0.38;
-  let s = `<g fill="${c.near}">
-    <rect x="${x}" y="${base - h}" width="${w}" height="${h}"/>
-    <path d="M${x - 10} ${base - h + 2} L${x + w / 2} ${roofTop} L${x + w + 10} ${base - h + 2} Z"/>
-    <rect x="${x + w * 0.7}" y="${roofTop + 6}" width="12" height="${w * 0.3}"/>
-  </g>`;
-  if (snow) s += `<path fill="${snow}" d="M${x - 10} ${base - h + 2} L${x + w / 2} ${roofTop} L${x + w + 10} ${base - h + 2} L${x + w + 4} ${base - h + 7} L${x + w / 2} ${roofTop + 8} L${x - 4} ${base - h + 7} Z"/>`;
-  s += `<circle cx="${x + w / 2}" cy="${base - h / 2}" r="${w * 0.45}" fill="url(#window)"/>
-    <g fill="${c.window}">
-      <rect x="${x + w * 0.15}" y="${base - h * 0.72}" width="${w * 0.16}" height="${h * 0.26}"/>
-      <rect x="${x + w * 0.42}" y="${base - h * 0.72}" width="${w * 0.16}" height="${h * 0.26}" opacity="0.7"/>
-      <rect x="${x + w * 0.69}" y="${base - h * 0.72}" width="${w * 0.16}" height="${h * 0.26}" opacity="0.85"/>
-      <circle cx="${x + w / 2}" cy="${roofTop + (base - h - roofTop) * 0.55}" r="5" opacity="0.8"/>
-    </g>`;
-  return s;
-};
-
-const barn = (x, base, w, h, c) => `<g fill="${c.near}">
-    <path d="M${x} ${base} L${x} ${base - h} L${x + w * 0.18} ${base - h - w * 0.22} L${x + w / 2} ${base - h - w * 0.36} L${x + w * 0.82} ${base - h - w * 0.22} L${x + w} ${base - h} L${x + w} ${base} Z"/>
-    <rect x="${x + w * 0.38}" y="${base - h - w * 0.5}" width="${w * 0.24}" height="${w * 0.16}"/>
-    <path d="M${x + w * 0.34} ${base - h - w * 0.48} L${x + w / 2} ${base - h - w * 0.6} L${x + w * 0.66} ${base - h - w * 0.48} Z"/>
-  </g>
-  <circle cx="${x + w / 2}" cy="${base - h * 0.4}" r="${w * 0.35}" fill="url(#window)"/>
-  <rect x="${x + w * 0.44}" y="${base - h - w * 0.2}" width="${w * 0.12}" height="${w * 0.1}" fill="${c.window}" opacity="0.9"/>
-  <path d="M${x + w * 0.3} ${base} L${x + w * 0.3} ${base - h * 0.62} L${x + w * 0.7} ${base - h * 0.62} L${x + w * 0.7} ${base} Z" fill="${c.window}" opacity="0.35"/>`;
-
-const geese = (x, y, n, c) => {
-  let s = `<g fill="none" stroke="${c}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">`;
-  for (let i = 0; i < n; i++) {
-    const side = i % 2 ? 1 : -1, k = Math.ceil(i / 2);
-    const gx = x - k * 26, gy = y + side * k * 14;
-    s += `<path d="M${gx - 8} ${gy - 3} Q${gx - 3} ${gy - 1} ${gx} ${gy + 2} Q${gx + 3} ${gy - 1} ${gx + 8} ${gy - 3}"/>`;
-  }
-  return s + '</g>';
-};
-
-const pumpkinPlain = (x, base, r, body, dark, stem) => `<g transform="translate(${x} ${base - r * 0.8})">
-    <ellipse cx="${-r * 0.45}" rx="${r * 0.62}" ry="${r * 0.8}" fill="${dark}"/>
-    <ellipse cx="${r * 0.45}" rx="${r * 0.62}" ry="${r * 0.8}" fill="${dark}"/>
-    <ellipse rx="${r * 0.6}" ry="${r * 0.82}" fill="${body}"/>
-    <rect x="-2" y="${-r * 1.05}" width="4" height="${r * 0.35}" rx="1.5" fill="${stem}"/>
-  </g>`;
 
 const starShape = (x, y, r, fill) => {
   let d = '';
@@ -141,110 +46,208 @@ const starShape = (x, y, r, fill) => {
   return `<path fill="${fill}" d="${d}Z"/>`;
 };
 
-// A flag waving off a pole: seven stripes and a canton, all following the same ripple.
-function flag(px, top, w, h, c) {
-  const n = 7, sh = h / n;
-  const dy = x => 7 * Math.sin((x / w) * Math.PI * 2.2) * (x / w);
-  const band = (x0, x1, y0, y1) => {
-    let d = '';
-    for (let x = x0; x <= x1; x += 6) d += `${d ? 'L' : 'M'}${r1(px + x)} ${r1(top + y0 + dy(x))} `;
-    for (let x = x1; x >= x0; x -= 6) d += `L${r1(px + x)} ${r1(top + y1 + dy(x))} `;
-    return d + 'Z';
-  };
-  let s = `<rect x="${px - 3}" y="${top - 8}" width="5" height="${H}" fill="${c.near}"/><circle cx="${px - 0.5}" cy="${top - 10}" r="5" fill="${c.near}"/>`;
-  for (let i = 0; i < n; i++) s += `<path fill="${i % 2 ? c.flagWhite : c.flagRed}" d="${band(0, w, i * sh, (i + 1) * sh + 0.5)}"/>`;
-  const cw = w * 0.42, ch = sh * 4;
-  s += `<path fill="${c.flagBlue}" d="${band(0, cw, 0, ch)}"/>`;
-  for (let row = 0; row < 3; row++) for (let col = 0; col < 4; col++) {
-    const sx = cw * (0.16 + col * 0.23), sy = ch * (0.2 + row * 0.3);
-    s += `<circle cx="${r1(px + sx)}" cy="${r1(top + sy + dy(sx))}" r="2" fill="${c.flagWhite}"/>`;
+const santaHat = (x, y, s, rot, c) => `<g transform="translate(${r1(x)} ${r1(y)}) rotate(${rot}) scale(${s})">
+    <path fill="${c.hat}" d="M-9 0 Q-9 -15 3 -21 Q10 -24 15 -17 Q9 -15 9 0 Z"/>
+    <rect x="-11" y="-3" width="22" height="4.6" rx="2.3" fill="${c.fur}"/>
+    <circle cx="15" cy="-17" r="3.4" fill="${c.fur}"/>
+  </g>`;
+
+// Twinkling bulbs: a soft halo (the subtle CSS twinkle lives on the halo) plus a bright core.
+let bulbCount = 0;
+const bulb = (x, y, color, c, r = 2.3) =>
+  `<circle class="tw t${bulbCount++ % 4}" cx="${r1(x)}" cy="${r1(y)}" r="${r1(r * 2.5)}" fill="${color}" opacity="${c.bulbGlow}"/><circle cx="${r1(x)}" cy="${r1(y)}" r="${r}" fill="${color}"/>`;
+
+const sparkle = (x, y, r, c, i) =>
+  `<path class="tw t${i % 4}" fill="${c.gold}" opacity="${c.sparkle}" d="M${x} ${y - r} Q${x} ${y} ${x + r} ${y} Q${x} ${y} ${x} ${y + r} Q${x} ${y} ${x - r} ${y} Q${x} ${y} ${x} ${y - r} Z"/>`;
+
+// ---- Props ---------------------------------------------------------------------------------
+
+// Slender palm on a gentle lean: tapered trunk, fronds, optional string lights, hat or snow.
+function palm(bx, by, h, lean, c, opts = {}) {
+  const cx = bx + lean, cy = by - h, kx = bx + lean * 0.1, ky = by - h * 0.55;
+  const at = t => [(1 - t) ** 2 * bx + 2 * (1 - t) * t * kx + t * t * cx, (1 - t) ** 2 * by + 2 * (1 - t) * t * ky + t * t * cy];
+  const tan = t => { const dx = 2 * (1 - t) * (kx - bx) + 2 * t * (cx - kx), dy = 2 * (1 - t) * (ky - by) + 2 * t * (cy - ky), l = Math.hypot(dx, dy); return [dx / l, dy / l]; };
+  const wBase = h * 0.04 + 2.5, wTop = h * 0.02 + 1.5, L = [], R = [];
+  for (let i = 0; i <= 12; i++) {
+    const t = i / 12, [px, py] = at(t), [tx, ty] = tan(t), w = (wBase + (wTop - wBase) * t) / 2;
+    L.push([px + ty * w, py - tx * w]); R.push([px - ty * w, py + tx * w]);
   }
+  let s = `<path fill="${c.trunk}" d="M${L.map(p => p.map(r1).join(' ')).join(' L')} L${R.reverse().map(p => p.map(r1).join(' ')).join(' L')} Z"/>`;
+  const fl = h * 0.34;
+  [[-172, 0.8, 0], [-148, 1, 1], [-118, 0.9, 0], [-88, 0.55, 1], [-60, 0.9, 0], [-32, 1, 1], [-8, 0.8, 0], [18, 0.62, 1], [162, 0.62, 1]].forEach(([deg, k, alt]) => {
+    const a = (deg * Math.PI) / 180, len = fl * k;
+    const tx = cx + len * Math.cos(a), ty = cy + len * Math.sin(a) + len * 0.38 * Math.abs(Math.cos(a));
+    const mx = cx + len * 0.5 * Math.cos(a), my = cy + len * 0.5 * Math.sin(a) - len * 0.22;
+    s += `<path fill="${alt ? c.palmDark : c.palm}" d="M${r1(cx)} ${r1(cy)} Q${r1(mx)} ${r1(my)} ${r1(tx)} ${r1(ty)} Q${r1(mx + 2)} ${r1(my + len * 0.2)} ${r1(cx)} ${r1(cy + 2)} Z"/>`;
+    if (opts.snow && k > 0.7) s += `<ellipse cx="${r1(mx)}" cy="${r1(my - 1)}" rx="${r1(len * 0.26)}" ry="3.2" fill="${c.snow}" transform="rotate(${Math.round(deg / 6)} ${r1(mx)} ${r1(my)})"/>`;
+    if (opts.lights && k > 0.85) s += bulb(mx * 0.35 + tx * 0.65, my * 0.2 + ty * 0.8 + 1, c.bulbs[(Math.abs(deg) / 10 | 0) % c.bulbs.length], c, 2);
+  });
+  s += `<circle cx="${r1(cx - 2)}" cy="${r1(cy + 4)}" r="3.2" fill="${c.trunk}"/><circle cx="${r1(cx + 3)}" cy="${r1(cy + 5)}" r="2.6" fill="${c.trunk}"/>`;
+  if (opts.lights) {
+    const n = Math.round(h / 19);
+    for (let i = 1; i < n; i++) { const t = i / n, [px, py] = at(t); s += bulb(px + (i % 2 ? 4.5 : -4.5) * (1 - t * 0.4), py, c.bulbs[i % c.bulbs.length], c, 1.7); }
+  }
+  if (opts.hat) s += santaHat(cx + 1, cy - 3, opts.hat, -8, c);
+  if (opts.star) s += starShape(cx, cy - h * 0.2, 8, c.gold);
   return s;
 }
 
-const smallFlag = (x, base, c) =>
-  `<rect x="${x}" y="${base - 34}" width="2" height="34" fill="${c.near}"/>
-  <path fill="${c.flagRed}" d="M${x + 2} ${base - 34} q8 3 16 0 v11 q-8 3 -16 0 Z"/>
-  <path fill="${c.flagBlue}" d="M${x + 2} ${base - 34} q3.5 1.2 7 0.8 v6 q-3.5 0.4 -7 -0.8 Z"/>`;
-
-// Football stadium seen from outside: bowl, light towers, and a glow over the field.
-function stadium(x, base, w, h, c) {
-  let s = `<ellipse cx="${x + w / 2}" cy="${base - h}" rx="${w * 0.7}" ry="${h * 0.9}" fill="url(#field)"/>`;
-  s += `<path fill="${c.mid}" d="M${x} ${base} L${x + 26} ${base - h} Q${x + w / 2} ${base - h - 22} ${x + w - 26} ${base - h} L${x + w} ${base} Z"/>`;
-  s += `<path fill="none" stroke="${c.rim}" stroke-width="3" d="M${x + 26} ${base - h} Q${x + w / 2} ${base - h - 22} ${x + w - 26} ${base - h}"/>`;
-  for (let i = 1; i < 9; i++) {
-    const tx = x + (w * i) / 9;
-    s += `<rect x="${r1(tx - 1)}" y="${base - h + 8}" width="2" height="${h - 8}" fill="${c.rim}" opacity="0.35"/>`;
-  }
-  for (const tx of [x + 6, x + w - 10]) {
-    s += `<rect x="${tx}" y="${base - h - 70}" width="4" height="${h + 70}" fill="${c.mid}"/>
-      <circle cx="${tx + 2}" cy="${base - h - 74}" r="46" fill="url(#lamp)"/>
-      <rect x="${tx - 14}" y="${base - h - 82}" width="32" height="14" rx="2" fill="${c.lamp}"/>`;
-  }
+// A flat-topped, wind-bent Torrey pine.
+const torreyPine = (x, base, h, c, snow) => {
+  let s = `<path fill="${c.trunk}" d="M${x - 3} ${base} Q${x - 8} ${base - h * 0.5} ${x + 4} ${base - h * 0.78} L${x + 8} ${base - h * 0.78} Q${x + 1} ${base - h * 0.5} ${x + 4} ${base} Z"/>`;
+  [[0, 0.8, 30, 9], [-26, 0.7, 24, 8], [30, 0.74, 24, 8], [10, 0.95, 20, 7]].forEach(([dx, ty, rx, ry]) => {
+    s += `<ellipse cx="${x + dx + 6}" cy="${r1(base - h * ty)}" rx="${rx}" ry="${ry}" fill="${c.pineTree}"/>`;
+    if (snow) s += `<ellipse cx="${x + dx + 6}" cy="${r1(base - h * ty - ry * 0.55)}" rx="${r1(rx * 0.8)}" ry="${r1(ry * 0.45)}" fill="${c.snow}"/>`;
+  });
   return s;
+};
+
+const lighthouse = (x, base, h, c, lit) => `<g>
+    <path fill="${c.towerBody}" d="M${x - 11} ${base} L${x - 7} ${base - h} L${x + 7} ${base - h} L${x + 11} ${base} Z"/>
+    <rect x="${x - 12}" y="${base - h - 4}" width="24" height="5" fill="${c.rail}"/>
+    <rect x="${x - 6}" y="${base - h - 17}" width="12" height="13" fill="${c.window}" opacity="${lit ? 1 : 0.55}"/>
+    <path fill="${c.towerRoof}" d="M${x - 9} ${base - h - 17} L${x} ${base - h - 27} L${x + 9} ${base - h - 17} Z"/>
+    <rect x="${x - 6}" y="${base - h * 0.55}" width="12" height="5" fill="${c.towerRoof}" opacity="0.8"/>
+  </g>`;
+
+// Lifeguard tower on stilts with a lookout window and a small flag.
+const lifeguard = (x, base, c, o = {}) => {
+  let s = `<g stroke="${c.rail}" stroke-width="3"><path d="M${x - 17} ${base} L${x - 14} ${base - 18}"/><path d="M${x + 17} ${base} L${x + 14} ${base - 18}"/><path d="M${x - 16} ${base - 6} L${x + 14} ${base - 18}"/></g>
+    <rect x="${x - 21}" y="${base - 22}" width="42" height="4" fill="${c.rail}"/>
+    <rect x="${x - 15}" y="${base - 46}" width="30" height="24" fill="${c.towerBody}"/>
+    <rect x="${x - 10}" y="${base - 41}" width="20" height="9" fill="${c.window}"/>
+    <rect x="${x - 15}" y="${base - 27}" width="30" height="3.4" fill="${c.towerRoof}"/>
+    <path fill="${c.towerRoof}" d="M${x - 20} ${base - 46} L${x + 20} ${base - 46} L${x + 14} ${base - 53} L${x - 14} ${base - 53} Z"/>
+    <rect x="${x + 11}" y="${base - 70}" width="1.8" height="18" fill="${c.rail}"/><path fill="${c.towerRoof}" d="M${x + 12.8} ${base - 70} l10 3 l-10 4 Z"/>`;
+  if (o.snow) s += `<path fill="${c.snow}" d="M${x - 21} ${base - 46} L${x + 21} ${base - 46} L${x + 14} ${base - 53} L${x - 14} ${base - 53} Z"/><rect x="${x - 21}" y="${base - 23}" width="42" height="3" fill="${c.snow}"/>`;
+  if (o.lights) for (let i = 0; i <= 7; i++) s += bulb(x - 21 + i * 6, base - 46 + Math.sin(i * 1.5) * 1.5 + 2, c.bulbs[i % c.bulbs.length], c, 1.9);
+  if (o.wreath) s += `<circle cx="${x}" cy="${base - 12}" r="0" fill="none"/>`;
+  return s;
+};
+
+// The Coaster-style commuter train running along the bluff-top tracks.
+function train(x0, x1, c, lit) {
+  const y0 = bluffAt(x0) - 2, slope = (Math.atan2(bluffAt(x1) - y0, x1 - x0) * 180) / Math.PI;
+  let s = `<g transform="translate(${x0} ${r1(y0)}) rotate(${r1(slope)})"><rect x="-4" y="0" width="${x1 - x0 + 8}" height="2.4" fill="${c.rail}"/>`;
+  for (let car = 0, x = 0; x + 58 <= x1 - x0; car++, x += 62) {
+    s += `<rect x="${x}" y="-17" width="58" height="16" rx="4" fill="${c.trainBody}"/><rect x="${x}" y="-6" width="58" height="3" fill="${c.trainStripe}"/>`;
+    for (let w = 0; w < 6; w++) s += `<rect x="${x + 5 + w * 9}" y="-14" width="6" height="6" rx="1" fill="${c.trainWin}" opacity="${lit ? 1 : 0.8}"/>`;
+    if (lit) s += `<ellipse cx="${x + 29}" cy="-9" rx="34" ry="12" fill="${c.window}" opacity="0.1"/>`;
+    s += `<circle cx="${x + 12}" cy="0" r="2.6" fill="${c.rail}"/><circle cx="${x + 46}" cy="0" r="2.6" fill="${c.rail}"/>`;
+  }
+  return s + '</g>';
+}
+
+// Beach-access staircase down the bluff with a railing.
+function stairs(x0, x1, c, snow) {
+  const n = 10, dx = (x1 - x0) / n;
+  let tread = '', rail = '';
+  for (let i = 0; i <= n; i++) {
+    const x = x0 + i * dx, y = bluffAt(x) - 3;
+    tread += `${i ? 'L' : 'M'}${r1(x)} ${r1(y)} ` + (i < n ? `L${r1(x + dx)} ${r1(y)} ` : '');
+    rail += `<path d="M${r1(x)} ${r1(y)} L${r1(x)} ${r1(y - 15)}"/>`;
+  }
+  return `<g fill="none" stroke="${c.rail}" stroke-linecap="round" stroke-linejoin="round"><path stroke-width="3" d="${tread}"/><g stroke-width="1.8">${rail}</g>
+    <path stroke-width="2" d="M${x0} ${r1(bluffAt(x0) - 18)} L${x1} ${r1(bluffAt(x1) - 18)}"/></g>${snow ? `<path fill="none" stroke="${c.snow}" stroke-width="2" d="M${x0} ${r1(bluffAt(x0) - 19)} L${x1} ${r1(bluffAt(x1) - 19)}"/>` : ''}`;
+}
+
+const sailboat = (x, y, s, sail, c, lit) => {
+  let b = `<g transform="translate(${x} ${y}) scale(${s})">
+    <path fill="${sail}" d="M-2 -58 L-2 -6 L-26 -6 Q-14 -28 -2 -58 Z"/>
+    <path fill="${sail}" opacity="0.82" d="M3 -50 L3 -6 L22 -6 Q16 -28 3 -50 Z"/>
+    <rect x="-3" y="-60" width="2" height="56" fill="${c.hull}"/>
+    <path fill="${c.hull}" d="M-30 -4 L28 -4 L22 6 L-22 6 Z"/>`;
+  if (lit) {
+    for (let i = 0; i <= 4; i++) { const t = i / 4; b += bulb(-2 + 28 * t, -58 + 56 * t + Math.sin(t * Math.PI) * 4, c.bulbs[i % c.bulbs.length], c, 1.5); }
+    for (let i = 0; i <= 4; i++) { const t = i / 4; b += bulb(-2 - 30 * t, -58 + 54 * t + Math.sin(t * Math.PI) * 4, c.bulbs[(i + 2) % c.bulbs.length], c, 1.5); }
+  }
+  return b + '</g>';
+};
+
+// A boat-parade boat: hull, cabin, mast with strings of lights and a star on top.
+function paradeBoat(x, y, s, c) {
+  let b = `<g transform="translate(${x} ${y}) scale(${s})">
+    <circle cx="0" cy="-26" r="70" fill="url(#bg)" opacity="${c.paradeGlow}"/>
+    <path fill="${c.hull}" d="M-44 -4 L44 -4 L50 -12 L52 -4 L38 8 L-34 8 Z"/>
+    <rect x="-20" y="-20" width="32" height="17" rx="2" fill="${c.towerBody}"/>
+    <rect x="-14" y="-16" width="6" height="7" fill="${c.window}"/><rect x="-4" y="-16" width="6" height="7" fill="${c.window}"/>
+    <rect x="-1.5" y="-62" width="3" height="42" fill="${c.hull}"/>`;
+  const strand = (x0, y0, x1, y1, n, sag, off) => { for (let i = 0; i <= n; i++) { const t = i / n; b += bulb(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t + Math.sin(t * Math.PI) * sag, c.bulbs[(i + off) % c.bulbs.length], c, 1.8); } };
+  strand(0, -60, 50, -10, 5, 5, 0); strand(0, -60, -44, -6, 5, 5, 2); strand(0, -44, 36, -8, 3, 3, 1); strand(0, -44, -32, -6, 3, 3, 3);
+  return b + starShape(0, -66, 6.5, c.gold) + '</g>';
+}
+
+// Soft colored streaks on the water under a lit boat.
+const reflection = (x, y, w, c) => `<g stroke-linecap="round" stroke-width="2.4" opacity="${c.reflect}">${[0, 1, 2, 3].map(i => `<path stroke="${c.bulbs[i % c.bulbs.length]}" d="M${r1(x - w / 2 + i * 7)} ${y + 6 + i * 5} h${r1(w * (0.6 - i * 0.1))}"/>`).join('')}</g>`;
+
+function seaLion(x, y, s, c) {
+  return `<g transform="translate(${x} ${y}) scale(${s})">
+    <path fill="${c.seaLion}" d="M-28 0 C-30 -8 -22 -14 -14 -20 C-8 -26 -4 -34 0 -40 C2 -44 8 -46 12 -44 C16 -43 22 -42 26 -40 C27 -38 24 -37 20 -37 C14 -36 12 -32 12 -26 C14 -14 12 -6 10 0 Z"/>
+    <path fill="${c.seaLionDark}" d="M-2 -22 C6 -18 12 -10 10 -3 C4 -8 -2 -14 -6 -18 Z"/>
+    <circle cx="15" cy="-41" r="1.3" fill="${c.hull}"/>
+  </g>${santaHat(x + 6 * s, y - 45 * s, s * 0.95, -4, c)}`;
+}
+
+const rock = (x, base, w, h, c) => `<path fill="${c.rock}" d="M${x - w / 2} ${base} C${x - w / 2 + 4} ${base - h * 0.6} ${x - w * 0.2} ${base - h} ${x} ${base - h} C${x + w * 0.25} ${base - h} ${x + w / 2 - 4} ${base - h * 0.6} ${x + w / 2} ${base} Z"/>`;
+
+function giftBox(x, base, w, h, fill, c) {
+  return `<rect x="${x - w / 2}" y="${base - h}" width="${w}" height="${h}" rx="2" fill="${fill}"/><rect x="${x - 2}" y="${base - h}" width="4" height="${h}" fill="${c.ribbon}"/><rect x="${x - w / 2}" y="${base - h * 0.55}" width="${w}" height="3.4" fill="${c.ribbon}"/>
+    <path fill="${c.ribbon}" d="M${x} ${base - h} q-9 -9 -9 -2 q0 4 9 2 q9 2 9 -2 q0 -7 -9 2 Z"/>`;
+}
+
+// Surfboard stuck in the sand, optionally wearing a wreath.
+const surfboard = (x, base, c, wreath) => `<g transform="translate(${x} ${base}) rotate(-9)">
+    <path fill="${c.board}" d="M0 6 C-14 -10 -15 -48 0 -84 C15 -48 14 -10 0 6 Z"/>
+    <rect x="-1.4" y="-80" width="2.8" height="84" fill="${c.boardStripe}" opacity="0.9"/>
+    ${wreath ? `<circle cx="0" cy="-38" r="11" fill="none" stroke="${c.palm}" stroke-width="5"/>
+    <circle cx="-8" cy="-42" r="1.9" fill="${c.bulbs[0]}"/><circle cx="7" cy="-33" r="1.9" fill="${c.bulbs[1]}"/><circle cx="5" cy="-46" r="1.9" fill="${c.bulbs[0]}"/>
+    <path fill="${c.bulbs[0]}" d="M0 -27 l-6 7 l4 -1 l2 4 l2 -4 l4 1 Z"/>` : ''}
+  </g><path fill="${c.sandDark}" d="M${x - 22} ${base + 4} Q${x} ${base - 8} ${x + 24} ${base + 4} Z"/>`;
+
+// A surfer standing with a board, wearing a beanie.
+const surfer = (x, base, c, beanie, boardFill) => `<g>
+    <ellipse cx="${x + 13}" cy="${base - 22}" rx="5.5" ry="24" fill="${boardFill}" transform="rotate(8 ${x + 13} ${base - 22})"/>
+    <rect x="${x - 4}" y="${base - 16}" width="3.6" height="16" fill="${c.hull}"/><rect x="${x + 1}" y="${base - 16}" width="3.6" height="16" fill="${c.hull}"/>
+    <rect x="${x - 5}" y="${base - 33}" width="10" height="18" rx="3" fill="${c.hull}"/>
+    <circle cx="${x}" cy="${base - 39}" r="5" fill="${c.skin}"/>
+    <path fill="${beanie}" d="M${x - 5.4} ${base - 40} Q${x} ${base - 50} ${x + 5.4} ${base - 40} Z"/><circle cx="${x}" cy="${base - 48}" r="2" fill="${c.fur}"/>
+  </g>`;
+
+// A sand-castle snowman: three stacked bucket-shaped towers with crenellated tops.
+function castleSnowman(x, base, c) {
+  let s = '';
+  [[18, 15, 22], [13, 11, 19], [9, 8, 16]].forEach(([wb, wt, h], i) => {
+    const y = base - [0, 21, 38][i], tw = [20, 15, 11][i];
+    s += `<path fill="${c.castle}" d="M${x - wb} ${y} L${x - wt} ${y - h} L${x + wt} ${y - h} L${x + wb} ${y} Z"/>`;
+    for (let k = -1; k <= 1; k++) s += `<rect x="${x + k * wt * 0.62 - 2.2}" y="${y - h - 4}" width="4.4" height="4.5" fill="${c.castle}"/>`;
+    s += `<rect x="${x - tw / 2}" y="${y - h * 0.6}" width="${tw}" height="2" fill="${c.sandDark}" opacity="0.6"/>`;
+  });
+  const hy = base - 38 - 16;
+  return s + `<circle cx="${x - 3}" cy="${hy + 6}" r="1.4" fill="${c.hull}"/><circle cx="${x + 3}" cy="${hy + 6}" r="1.4" fill="${c.hull}"/>
+    <path fill="${c.bulbs[3]}" d="M${x} ${hy + 8} l10 2 l-10 2 Z"/>
+    <path fill="${c.hat}" d="M${x - 9} ${hy - 4} Q${x} ${hy - 15} ${x + 9} ${hy - 4} Z"/><circle cx="${x}" cy="${hy - 14}" r="2.4" fill="${c.fur}"/>
+    <circle cx="${x}" cy="${base - 28}" r="1.3" fill="${c.hull}"/><circle cx="${x}" cy="${base - 21}" r="1.3" fill="${c.hull}"/>`;
 }
 
 const goalpost = (x, base, h, color) => `<g fill="none" stroke="${color}" stroke-width="4" stroke-linecap="round">
-    <path d="M${x} ${base} L${x} ${base - h * 0.45} L${x + 10} ${base - h * 0.45}"/>
-    <path d="M${x - 28} ${base - h * 0.45} L${x + 48} ${base - h * 0.45}"/>
-    <path d="M${x - 28} ${base - h * 0.45} L${x - 28} ${base - h}"/>
-    <path d="M${x + 48} ${base - h * 0.45} L${x + 48} ${base - h}"/>
+    <path d="M${x} ${base} L${x} ${base - h * 0.45}"/>
+    <path d="M${x - 24} ${base - h * 0.45} L${x + 24} ${base - h * 0.45}"/>
+    <path d="M${x - 24} ${base - h * 0.45} L${x - 24} ${base - h}"/>
+    <path d="M${x + 24} ${base - h * 0.45} L${x + 24} ${base - h}"/>
   </g>`;
 
-// Log cabin with a snowy roof, string lights along the eaves, a wreath and chimney smoke.
-function cabin(x, base, w, h, c) {
-  const roofTop = base - h - w * 0.4;
-  let s = `<g fill="${c.smoke}" opacity="0.5">
-      <circle cx="${x + w * 0.76}" cy="${roofTop - 6}" r="7"/><circle cx="${x + w * 0.8}" cy="${roofTop - 22}" r="10"/><circle cx="${x + w * 0.88}" cy="${roofTop - 42}" r="13" opacity="0.7"/>
-    </g>
-    <g fill="${c.near}">
-      <rect x="${x}" y="${base - h}" width="${w}" height="${h}"/>
-      <rect x="${x + w * 0.7}" y="${roofTop}" width="14" height="${w * 0.32}"/>
-      <path d="M${x - 14} ${base - h + 3} L${x + w / 2} ${roofTop} L${x + w + 14} ${base - h + 3} Z"/>
-    </g>
-    <path fill="${c.snowCap}" d="M${x - 14} ${base - h + 3} L${x + w / 2} ${roofTop} L${x + w + 14} ${base - h + 3} L${x + w + 8} ${base - h + 9} L${x + w / 2} ${roofTop + 10} L${x - 8} ${base - h + 9} Z"/>
-    <circle cx="${x + w / 2}" cy="${base - h / 2}" r="${w * 0.5}" fill="url(#window)"/>
-    <g fill="${c.window}">
-      <rect x="${x + w * 0.12}" y="${base - h * 0.7}" width="${w * 0.2}" height="${h * 0.3}"/>
-      <rect x="${x + w * 0.68}" y="${base - h * 0.7}" width="${w * 0.2}" height="${h * 0.3}" opacity="0.85"/>
-    </g>
-    <rect x="${x + w * 0.41}" y="${base - h * 0.62}" width="${w * 0.18}" height="${h * 0.62}" fill="${c.door}"/>
-    <circle cx="${x + w / 2}" cy="${base - h * 0.45}" r="7" fill="none" stroke="${c.wreath}" stroke-width="4"/>
-    <circle cx="${x + w / 2}" cy="${base - h * 0.38}" r="2.2" fill="${c.bulbs[0]}"/>`;
-  // String lights hang in shallow swags along both roof edges.
-  const bulbs = [];
-  const edge = (ax, ay, bx, by, n) => { for (let i = 0; i <= n; i++) { const t = i / n; bulbs.push([ax + (bx - ax) * t, ay + (by - ay) * t + 4 * Math.sin(t * Math.PI * n / 2) ** 2 + 6]); } };
-  edge(x - 10, base - h + 6, x + w / 2, roofTop + 10, 7);
-  edge(x + w / 2, roofTop + 10, x + w + 10, base - h + 6, 7);
-  bulbs.forEach(([bx, by], i) => {
-    const col = c.bulbs[i % c.bulbs.length];
-    s += `<circle cx="${r1(bx)}" cy="${r1(by)}" r="7" fill="${col}" opacity="${c.bulbGlow}"/><circle cx="${r1(bx)}" cy="${r1(by)}" r="2.6" fill="${col}"/>`;
-  });
+// Fire ring on the beach with a small flame.
+const fireRing = (x, base, c, lit) => `<ellipse cx="${x}" cy="${base}" rx="17" ry="5" fill="${c.rail}"/><ellipse cx="${x}" cy="${base - 1.5}" rx="13" ry="3.4" fill="${c.sandDark}"/>
+  ${lit ? `<circle cx="${x}" cy="${base - 9}" r="22" fill="url(#bg)" opacity="0.5"/><path fill="${c.fire}" d="M${x - 7} ${base - 2} Q${x - 8} ${base - 12} ${x - 1} ${base - 18} Q${x} ${base - 10} ${x + 3} ${base - 14} Q${x + 8} ${base - 8} ${x + 7} ${base - 2} Z"/><path fill="${c.gold}" d="M${x - 3} ${base - 2} Q${x - 3} ${base - 8} ${x} ${base - 11} Q${x + 3} ${base - 7} ${x + 3} ${base - 2} Z"/>` : ''}`;
+
+// Pier on pilings with lamp posts.
+function pier(x0, x1, deckY, c, lit) {
+  let s = `<g fill="${c.rail}">`;
+  for (let x = x0; x <= x1; x += 16) s += `<rect x="${x}" y="${deckY}" width="3" height="${330 - deckY}"/>`;
+  s += `<rect x="${x0 - 4}" y="${deckY - 3}" width="${x1 - x0 + 8}" height="5"/></g>`;
+  for (let x = x0 + 12; x <= x1; x += 44) { s += `<rect x="${x}" y="${deckY - 20}" width="2" height="17" fill="${c.rail}"/>`; s += lit ? bulb(x + 1, deckY - 22, c.bulbs[1], c, 2.6) : `<circle cx="${x + 1}" cy="${deckY - 22}" r="2.4" fill="${c.window}"/>`; }
+  if (lit) for (let x = x0 + 13; x < x1; x += 44) for (let i = 1; i < 4; i++) s += bulb(x + i * 11, deckY - 20 + Math.sin(i / 4 * Math.PI) * 5 - 1, c.bulbs[(i + 2) % c.bulbs.length], c, 1.6);
   return s;
-}
-
-const decoratedTree = (x, base, h, c) => {
-  let s = pine(x, base, h, c.near, c.snowCap);
-  for (let i = 0; i < 12; i++) {
-    const t = between(0.18, 0.88), hw = (h * 0.25) * (1 - t) * 0.95;
-    s += `<circle cx="${r1(x + between(-hw, hw))}" cy="${r1(base - h * t)}" r="2.8" fill="${c.bulbs[i % c.bulbs.length]}"/>`;
-  }
-  return s + starShape(x, base - h - 2, 10, c.star);
-};
-
-function skyline(base, c) {
-  let s = `<g fill="${c.near}">`, win = `<g fill="${c.window}">`;
-  let x = -10;
-  while (x < W + 10) {
-    const bw = between(40, 110), bh = between(50, 190) * (Math.abs(x - W * 0.55) < 380 ? 1.25 : 0.8);
-    s += `<rect x="${r1(x)}" y="${r1(base - bh)}" width="${r1(bw)}" height="${r1(bh + 60)}"/>`;
-    if (bh > 170) s += `<rect x="${r1(x + bw / 2 - 1.5)}" y="${r1(base - bh - 30)}" width="3" height="30"/>`;
-    for (let wy = base - bh + 10; wy < base - 12; wy += 14) for (let wx = x + 8; wx < x + bw - 10; wx += 13) {
-      if (rand() < 0.28) win += `<rect x="${r1(wx)}" y="${r1(wy)}" width="5" height="6" opacity="${r1(between(0.35, 0.9))}"/>`;
-    }
-    x += bw + between(0, 6);
-  }
-  return s + '</g>' + win + '</g>';
 }
 
 const firework = (x, y, r, color) => {
@@ -258,245 +261,204 @@ const firework = (x, y, r, color) => {
   return s + `<circle cx="${x}" cy="${y}" r="${r1(r * 0.12)}" stroke="none" opacity="0.9"/></g>`;
 };
 
-// Confetti, each piece tilted around its own center.
-const confettiPieces = (n, colors, yMax) => {
+const confetti = (n, colors, yMax) => {
   let s = '<g opacity="0.85">';
   for (let i = 0; i < n; i++) {
-    const x = r1(between(0, W)), y = r1(between(10, yMax));
-    s += `<rect x="${x - 3.5}" y="${y - 1.5}" width="7" height="3" rx="1" fill="${pick(colors)}" transform="rotate(${Math.round(between(0, 180))} ${x} ${y})"/>`;
+    const x = r1(between(0, W)), y = r1(between(60, yMax));
+    s += `<rect x="${x - 3.5}" y="${y - 1.5}" width="7" height="3" rx="1" fill="${colors[i % colors.length]}" transform="rotate(${Math.round(between(0, 180))} ${x} ${y})"/>`;
   }
   return s + '</g>';
 };
 
-// ---- Halloween (unchanged from the original scene) ------------------------------------------
+// ---- Shared layers ---------------------------------------------------------------------------
 
-const bat = (x, y, s, rot = 0) =>
-  `<path transform="translate(${x} ${y}) rotate(${rot}) scale(${s})" d="M-20 0 C-15 -8 -9 -7 -6 -2 C-4 -5 -2 -6 -1 -4 L0 -6 L1 -4 C2 -6 4 -5 6 -2 C9 -7 15 -8 20 0 C15 -3 11 -1 9 4 C6 1 3 2 0 5 C-3 2 -6 1 -9 4 C-11 -1 -15 -3 -20 0 Z"/>`;
-const bareTree = (x, base, h, flip = 1) => {
-  const f = n => x + n * flip;
-  return `<path d="M${f(-7)} ${base} C${f(-5)} ${base - h * 0.4} ${f(-8)} ${base - h * 0.7} ${f(-2)} ${base - h} L${f(2)} ${base - h} C${f(4)} ${base - h * 0.7} ${f(6)} ${base - h * 0.4} ${f(8)} ${base} Z"/>
-    <g fill="none" stroke-linecap="round">
-      <path stroke-width="5" d="M${f(0)} ${base - h * 0.55} C${f(-18)} ${base - h * 0.65} ${f(-30)} ${base - h * 0.8} ${f(-48)} ${base - h * 0.95}"/>
-      <path stroke-width="3" d="M${f(-30)} ${base - h * 0.8} C${f(-36)} ${base - h * 0.95} ${f(-34)} ${base - h * 1.05} ${f(-40)} ${base - h * 1.15}"/>
-      <path stroke-width="2" d="M${f(-48)} ${base - h * 0.95} L${f(-62)} ${base - h * 0.98}"/>
-      <path stroke-width="5" d="M${f(1)} ${base - h * 0.7} C${f(18)} ${base - h * 0.8} ${f(28)} ${base - h * 0.9} ${f(44)} ${base - h * 1.08}"/>
-      <path stroke-width="3" d="M${f(28)} ${base - h * 0.9} C${f(40)} ${base - h * 0.9} ${f(50)} ${base - h * 0.86} ${f(60)} ${base - h * 0.9}"/>
-      <path stroke-width="2" d="M${f(44)} ${base - h * 1.08} L${f(50)} ${base - h * 1.2}"/>
-      <path stroke-width="3" d="M${f(0)} ${base - h * 0.98} C${f(-4)} ${base - h * 1.1} ${f(4)} ${base - h * 1.2} ${f(-2)} ${base - h * 1.3}"/>
-    </g>`;
-};
-const grave = (x, base, w, h) => `<path d="M${x} ${base} v-${h - w / 2} a${w / 2} ${w / 2} 0 0 1 ${w} 0 v${h - w / 2} Z"/>`;
-const cross = (x, base, h) => `<rect x="${x - 2.5}" y="${base - h}" width="5" height="${h}"/><rect x="${x - 9}" y="${base - h * 0.75}" width="18" height="5"/>`;
-const jackOLantern = (x, base, r, c) => `
-  <g transform="translate(${x} ${base - r * 0.8})">
-    <circle r="${r * 2.6}" fill="url(#glow)"/>
-    <ellipse cx="${-r * 0.45}" rx="${r * 0.62}" ry="${r * 0.8}" fill="${c.pumpkinDark}"/>
-    <ellipse cx="${r * 0.45}" rx="${r * 0.62}" ry="${r * 0.8}" fill="${c.pumpkinDark}"/>
-    <ellipse rx="${r * 0.6}" ry="${r * 0.82}" fill="${c.pumpkin}"/>
-    <rect x="-2" y="${-r * 1.05}" width="4" height="${r * 0.35}" rx="1.5" fill="${c.stem}"/>
-    <path fill="${c.face}" d="M${-r * 0.5} ${-r * 0.15} l${r * 0.18} ${-r * 0.28} l${r * 0.18} ${r * 0.28} Z M${r * 0.14} ${-r * 0.15} l${r * 0.18} ${-r * 0.28} l${r * 0.18} ${r * 0.28} Z M${-r * 0.55} ${r * 0.18} q${r * 0.55} ${r * 0.5} ${r * 1.1} 0 l${-r * 0.2} ${r * 0.08} l${-r * 0.12} ${-r * 0.1} l${-r * 0.14} ${r * 0.12} l${-r * 0.14} ${-r * 0.12} l${-r * 0.12} ${r * 0.1} Z"/>
-  </g>`;
+const HORIZON = 240;
 
-function halloween(c) {
-  return `<g fill="${c.bat}" opacity="${c.batOpacity}">
-    ${bat(980, 70, 1.1, -8)}${bat(1060, 40, 0.8, 6)}${bat(1395, 95, 0.9, -4)}${bat(1330, 52, 0.6, 10)}${bat(260, 80, 0.75, 8)}${bat(330, 118, 0.55, -6)}
-  </g>
-  <path fill="${c.far}" d="M0 270 C160 238 300 262 460 246 C620 230 760 252 900 236 C1040 220 1160 214 1280 226 C1420 240 1520 228 1600 236 L1600 360 L0 360 Z"/>
-  <g fill="${c.near}">
-    <rect x="1094" y="170" width="120" height="70"/>
-    <path d="M1082 172 L1154 118 L1226 172 Z"/>
-    <rect x="1120" y="128" width="12" height="30"/>
-    <rect x="1206" y="120" width="40" height="120"/>
-    <path d="M1199 122 L1226 64 L1253 122 Z"/>
-    <rect x="1225" y="54" width="2" height="12"/>
-    <rect x="1060" y="200" width="40" height="40"/>
-    <path d="M1054 202 L1080 182 L1106 202 Z"/>
-  </g>
-  <g>
-    <circle cx="1226" cy="150" r="34" fill="url(#window)"/>
-    <circle cx="1130" cy="200" r="40" fill="url(#window)"/>
-    <g fill="${c.window}">
-      <path d="M1218 160 v-12 a8 8 0 0 1 16 0 v12 Z"/>
-      <rect x="1110" y="186" width="14" height="18"/><rect x="1136" y="186" width="14" height="18" opacity="0.55"/>
-      <rect x="1170" y="186" width="14" height="18" opacity="0.8"/>
-      <rect x="1218" y="190" width="16" height="14" opacity="0.6"/>
-      <circle cx="1154" cy="152" r="6" opacity="0.85"/>
-    </g>
-  </g>
-  <g fill="${c.near}" stroke="${c.near}">
-    ${bareTree(150, 300, 150, 1)}
-    ${bareTree(1475, 300, 170, -1)}
-    ${bareTree(860, 286, 80, 1)}
-  </g>
-  <path fill="${c.near}" d="M0 300 C180 284 360 300 540 292 C720 284 900 300 1080 292 C1260 284 1420 298 1600 290 L1600 360 L0 360 Z"/>
-  <g fill="${c.near}">
-    ${grave(330, 300, 26, 40)}${grave(372, 298, 20, 30)}${cross(420, 298, 38)}${grave(448, 299, 24, 34)}
-    ${cross(1340, 296, 32)}${grave(1362, 296, 20, 28)}
-  </g>
-  <path fill="${c.ground}" d="M0 330 C240 318 520 332 800 324 C1080 316 1340 330 1600 322 L1600 360 L0 360 Z"/>
-  ${jackOLantern(560, 304, 17, c)}${jackOLantern(600, 308, 11, c)}${jackOLantern(1010, 302, 14, c)}${jackOLantern(1290, 300, 12, c)}`;
+// Ocean, distant headland with a racetrack grandstand silhouette, and glints on the water.
+function backdrop(c) {
+  let s = `<path fill="${c.far}" d="M1040 ${HORIZON + 2} C1120 ${HORIZON - 6} 1200 ${HORIZON - 16} 1300 ${HORIZON - 16} C1420 ${HORIZON - 16} 1520 ${HORIZON - 10} 1640 ${HORIZON - 4} L1640 ${HORIZON + 2} Z"/>
+    <g fill="${c.far}"><rect x="1330" y="${HORIZON - 30}" width="120" height="14"/><path d="M1326 ${HORIZON - 30} L1454 ${HORIZON - 30} L1440 ${HORIZON - 38} L1340 ${HORIZON - 38} Z"/><rect x="1380" y="${HORIZON - 52}" width="14" height="16"/><path d="M1378 ${HORIZON - 52} L1387 ${HORIZON - 60} L1396 ${HORIZON - 52} Z"/></g>`;
+  s += `<rect x="0" y="${HORIZON}" width="${W}" height="${H - HORIZON}" fill="${c.water}"/><rect x="0" y="${HORIZON + 34}" width="${W}" height="${H}" fill="${c.water2}" opacity="0.5"/>`;
+  s += `<g stroke="${c.glint}" stroke-width="2" stroke-linecap="round" opacity="0.5">`;
+  for (let i = 0; i < 40; i++) { const gx = between(620, 1600), gy = between(HORIZON + 6, 322), gl = between(10, 38); s += `<path d="M${r1(gx)} ${r1(gy)} h${r1(gl)}"/>`; }
+  return s + '</g>';
 }
 
-// ---- Seasons --------------------------------------------------------------------------------
-
-function harvest(c) {
-  reseed(11);
-  const far = hills(250, 14, 1.3, 0.4), mid = hills(282, 10, 2.1, 2.2), near = hills(312, 7, 1.7, 1.1);
-  let s = fillPath(far.d, c.far);
-  for (let x = 40; x < W; x += between(46, 90)) {
-    if (x > 1060 && x < 1260) continue;
-    s += roundTree(x, mid.at(x) + 6, between(40, 70), c.mid, c.leaves);
-  }
-  s += barn(1120, far.at(1160) + 6, 110, 52, c);
-  s += fillPath(mid.d, c.mid);
-  s += fillPath(near.d, c.near);
-  for (let x = 30; x < 470; x += 24) s += cornstalk(x, near.at(x) + 4, between(56, 78), c.stalk);
-  s += haybale(1290, near.at(1290) + 4, 17, c.hay, c.hayRing) + haybale(1350, near.at(1350) + 5, 13, c.hay, c.hayRing) + haybale(1395, near.at(1395) + 5, 15, c.hay, c.hayRing);
-  s += pumpkinPlain(760, near.at(760) + 3, 14, c.pumpkin, c.pumpkinDark, c.stalk) + pumpkinPlain(792, near.at(792) + 4, 9, c.pumpkin, c.pumpkinDark, c.stalk);
-  for (let i = 0; i < 26; i++) s += leaf(between(0, W), between(30, 230), between(4, 7), between(0, 360), pick(c.leaves));
-  return { defs: glowDefs('window', c.window, 0.5), body: s };
+// The bluff with sandstone strata, ice plant on top, the stairs, and the foreground beach.
+function bluffAndBeach(c, o = {}) {
+  let s = `<path fill="${c.bluff}" d="${smoothLine(BLUFF)} L900 360 L-40 360 Z"/>`;
+  s += `<g fill="none" stroke="${c.bluffDark}" stroke-width="2.4" opacity="0.5">`;
+  for (const k of [26, 52, 78]) { let d = ''; for (let x = -40; x <= 800; x += 20) { const y = bluffAt(x) + k + 3 * Math.sin(x / 30 + k); if (y < 326) d += `${d ? 'L' : 'M'}${x} ${r1(y)} `; } if (d) s += `<path d="${d}"/>`; }
+  s += '</g>';
+  s += `<path fill="none" stroke="${c.plant}" stroke-width="6" stroke-linecap="round" d="${smoothLine(BLUFF.slice(0, 7))}"/>`;
+  if (o.snowCap) s += `<path fill="none" stroke="${c.snow}" stroke-width="7" stroke-linecap="round" d="${smoothLine(BLUFF.slice(0, 8))}" transform="translate(0 -2)"/>`;
+  return s;
 }
 
-function salute(c) {
-  reseed(23);
-  const far = hills(256, 12, 1.1, 1.4), near = hills(306, 8, 1.6, 0.3);
-  let s = fillPath(far.d, c.far);
-  for (let x = 980; x < 1480; x += between(30, 55)) s += pine(x, far.at(x) + 8, between(40, 64), c.mid);
-  s += fillPath(near.d, c.near);
-  s += flag(1170, 92, 170, 98, c);
-  for (let x = 140; x < 620; x += 38) s += smallFlag(x, near.at(x) + 6, c);
-  s += starShape(860, 70, 6, c.flagWhite) + starShape(905, 104, 4, c.flagWhite) + starShape(820, 118, 3.5, c.flagWhite);
-  return { defs: '', body: s };
+function beach(c) {
+  let s = `<path fill="${c.sand}" d="M-40 360 L-40 334 C300 328 600 330 900 330 C1200 330 1450 334 1640 332 L1640 360 Z"/>`;
+  s += `<path fill="none" stroke="${c.foam}" stroke-width="3" stroke-linecap="round" opacity="0.65" d="M880 328 C960 324 1040 330 1120 326 C1200 322 1280 330 1360 326 C1440 322 1520 328 1640 325"/>`;
+  s += `<path fill="${c.sandDark}" d="M-40 360 L-40 351 Q400 344 800 352 T1640 348 L1640 360 Z"/>`;
+  return s;
 }
 
-function thanksgiving(c) {
-  reseed(37);
-  const far = hills(252, 14, 1.2, 2.6), mid = hills(286, 9, 1.9, 0.6), near = hills(314, 6, 1.4, 2.0);
-  let s = geese(520, 80, 9, c.goose);
-  s += fillPath(far.d, c.far);
-  s += house(1000, far.at(1050) + 10, 100, 56, c) + barn(1150, far.at(1200) + 8, 96, 46, c);
-  for (const x of [880, 1300, 1360]) s += roundTree(x, far.at(x) + 8, between(60, 80), c.mid, c.leaves);
-  s += fillPath(mid.d, c.mid);
-  s += fillPath(near.d, c.near);
-  s += fence(80, 620, x => near.at(x) + 4, c.fence);
-  s += pumpkinPlain(760, near.at(760) + 3, 18, c.pumpkin, c.pumpkinDark, c.stem) + pumpkinPlain(800, near.at(800) + 4, 11, c.gourd, c.gourdDark, c.stem) + pumpkinPlain(826, near.at(826) + 4, 8, c.pumpkin, c.pumpkinDark, c.stem);
-  s += haybale(1420, near.at(1420) + 4, 15, c.hay, c.hayRing);
-  for (let i = 0; i < 12; i++) s += leaf(between(700, W), between(40, 200), between(4, 6), between(0, 360), pick(c.leaves));
-  return { defs: glowDefs('window', c.window, 0.5), body: s };
+const sceneStyle = (extra = '') => `<style>
+    .tw{animation:lz-tw 3.6s ease-in-out infinite}.t1{animation-duration:4.4s;animation-delay:-1.2s}.t2{animation-duration:3.1s;animation-delay:-2.1s}.t3{animation-duration:5.2s;animation-delay:-3s}
+    @keyframes lz-tw{0%,100%{opacity:.35}50%{opacity:1}}
+    ${extra}
+    @media (prefers-reduced-motion: reduce){.tw,.fog{animation:none}}
+  </style>`;
+
+const defsFor = (c, extra = '') => glowDefs('bg', c.glowLight, 1) + extra;
+
+// ---- Scenes ----------------------------------------------------------------------------------
+
+// Sunny San Diego Christmas: lit palms with Santa hats, sea lion on a rock, surfboard wreath, presents.
+function sdpalms(c) {
+  reseed(97); bulbCount = 0;
+  let s = backdrop(c);
+  s += sailboat(780, 292, 0.8, c.sail, c, false) + sailboat(1130, 288, 0.6, c.sail2, c, false);
+  s += bluffAndBeach(c) + train(30, 400, c, false);
+  s += torreyPine(330, bluffAt(330) + 2, 70, c) + stairs(440, 700, c);
+  s += palm(60, bluffAt(60) + 4, 150, 14, c, { lights: true }) + palm(150, bluffAt(150) + 4, 120, -10, c, { lights: true, hat: 1 });
+  s += beach(c);
+  s += surfboard(690, 340, c, true);
+  s += lifeguard(860, 340, c, { lights: true });
+  s += rock(1010, 342, 70, 22, c) + seaLion(1010, 322, 1, c);
+  s += giftBox(1150, 346, 26, 22, c.gifts.red, c) + giftBox(1184, 348, 20, 17, c.gifts.green, c) + giftBox(1210, 349, 18, 14, c.gifts.gold, c);
+  s += palm(1262, 340, 90, 6, c, { star: true });
+  [[1248, 304, 'red'], [1264, 300, 'gold'], [1278, 305, 'green'], [1257, 314, 'gold'], [1272, 314, 'red']].forEach(([ox, oy, k]) => { s += `<circle cx="${ox}" cy="${oy}" r="3.2" fill="${c.gifts[k]}"/>`; });
+  s += palm(1420, 338, 225, -20, c, { lights: true }) + palm(1500, 338, 260, 20, c, { lights: true, hat: 1.15 }) + palm(1572, 340, 180, -14, c, { lights: true });
+  [[420, 128, 7], [1010, 96, 6], [1390, 120, 5], [660, 170, 5]].forEach(([x, y, r], i) => { s += sparkle(x, y, r, c, i); });
+  return { defs: defsFor(c) + sceneStyle(), body: s };
 }
 
+// Harbor parade of lights: lit boats with glowing reflections, a lit pier, the Coaster glowing on the bluff.
+function sdparade(c) {
+  reseed(131); bulbCount = 0;
+  let s = backdrop(c);
+  s += paradeBoat(850, 316, 1.1, c) + paradeBoat(1140, 306, 0.85, c);
+  s += sailboat(1330, 300, 0.75, c.sail, c, true) + sailboat(700, 298, 0.7, c.sail2, c, true);
+  s += reflection(850, 322, 80, c) + reflection(1140, 312, 62, c) + reflection(1330, 304, 44, c);
+  s += pier(1400, 1600, 300, c, true);
+  s += bluffAndBeach(c) + train(30, 400, c, true);
+  s += torreyPine(330, bluffAt(330) + 2, 70, c) + stairs(440, 700, c);
+  s += palm(60, bluffAt(60) + 4, 150, 14, c, { lights: true }) + palm(150, bluffAt(150) + 4, 120, -10, c, { lights: true });
+  s += beach(c);
+  s += lifeguard(620, 340, c, { lights: true });
+  s += fireRing(1010, 342, c, true);
+  s += palm(1060, 340, 200, 18, c, { lights: true }) + palm(1230, 340, 230, -18, c, { lights: true, hat: 1.1 });
+  s += surfboard(1340, 340, c, true);
+  s += palm(1560, 338, 200, -16, c, { lights: true });
+  [[420, 110, 7], [1010, 86, 6], [660, 160, 5], [1480, 130, 5]].forEach(([x, y, r], i) => { s += sparkle(x, y, r, c, i); });
+  return { defs: defsFor(c) + sceneStyle(), body: s };
+}
+
+// Marine layer: soft fog over the bluff and beach, a lighthouse, a lifeguard tower, muted palms.
 function frost(c) {
-  reseed(41);
-  let mtn = 'M-40 360 L-40 240 ';
-  const peaks = [[120, 168], [300, 214], [470, 150], [660, 206], [900, 176], [1120, 196], [1330, 148], [1520, 200], [1660, 230]];
-  let prev = [-40, 240];
-  peaks.forEach(([px, py]) => { const vx = (prev[0] + px) / 2, vy = Math.max(prev[1], py) + 40; mtn += `L${vx} ${vy} L${px} ${py} `; prev = [px, py]; });
-  mtn += 'L1660 360 Z';
-  let s = fillPath(mtn, c.far);
-  peaks.forEach(([px, py]) => { s += `<path fill="${c.snowCap}" opacity="0.8" d="M${px - 26} ${py + 30} L${px} ${py} L${px + 26} ${py + 30} L${px + 12} ${py + 24} L${px + 2} ${py + 32} L${px - 10} ${py + 24} Z"/>`; });
-  const mid = hills(276, 10, 1.6, 0.9), near = hills(312, 6, 1.3, 2.4);
-  for (let x = 0; x < W; x += between(22, 40)) s += pine(x, mid.at(x) + 10, between(46, 86), c.mid, c.snowCap);
-  s += fillPath(mid.d, c.midGround);
-  s += `<ellipse cx="760" cy="${near.at(760) - 4}" rx="190" ry="16" fill="${c.ice}"/>`;
-  s += `<g stroke="${c.iceLine}" stroke-width="2" stroke-linecap="round" opacity="0.7"><path d="M640 ${near.at(760) - 6} h80"/><path d="M760 ${near.at(760) - 1} h110"/><path d="M700 ${near.at(760) + 4} h50"/></g>`;
-  s += fillPath(near.d, c.ground, `fill-rule="evenodd"`);
-  s += `<ellipse cx="760" cy="${near.at(760) + 2}" rx="170" ry="9" fill="${c.ice}"/>`;
-  for (const x of [80, 130, 1420, 1490, 1545]) s += pine(x, near.at(x) + 6, between(90, 130), c.near, c.snowCap);
-  return { defs: '', body: s };
+  reseed(41); bulbCount = 0;
+  let s = backdrop(c);
+  s += sailboat(900, 292, 0.7, c.sail, c, false) + sailboat(1180, 288, 0.55, c.sail2, c, false);
+  s += bluffAndBeach(c) + train(30, 400, c, false);
+  s += lighthouse(500, bluffAt(500) + 4, 78, c, false) + torreyPine(300, bluffAt(300) + 2, 66, c) + stairs(560, 760, c);
+  s += palm(60, bluffAt(60) + 4, 150, 14, c, {}) + palm(150, bluffAt(150) + 4, 120, -10, c, {});
+  s += beach(c);
+  s += lifeguard(900, 340, c) + surfboard(780, 340, c, false);
+  s += palm(1400, 338, 215, -18, c, {}) + palm(1500, 338, 250, 18, c, {}) + palm(1570, 340, 170, -12, c, {});
+  const fog = (y, h, o, cls) => `<g class="fog ${cls}"><rect x="-200" y="${y}" width="2000" height="${h}" fill="url(#fogg)" opacity="${o}"/></g>`;
+  s += fog(150, 70, c.fogOp * 0.8, 'f1') + fog(215, 60, c.fogOp, 'f2') + fog(272, 60, c.fogOp * 0.9, 'f1');
+  const fogDefs = `<linearGradient id="fogg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${c.fog}" stop-opacity="0"/><stop offset="0.5" stop-color="${c.fog}" stop-opacity="1"/><stop offset="1" stop-color="${c.fog}" stop-opacity="0"/></linearGradient>`;
+  return { defs: defsFor(c, fogDefs) + sceneStyle('.fog{animation:lz-fog 46s ease-in-out infinite alternate}.f2{animation-duration:62s;animation-direction:alternate-reverse}@keyframes lz-fog{from{transform:translateX(-40px)}to{transform:translateX(40px)}}'), body: s };
 }
 
+// A snow day at the beach: snow on the bluff, palms, tower and sand; beanie surfers; a sand-castle snowman.
 function snowgame(c) {
-  reseed(53);
-  const far = hills(262, 10, 1.2, 0.2), near = hills(312, 6, 1.5, 1.6);
-  let s = fillPath(far.d, c.far);
-  for (let x = 0; x < W; x += between(28, 48)) if (x < 760 || x > 1420) s += pine(x, far.at(x) + 8, between(40, 70), c.mid, c.snowCap);
-  s += stadium(820, far.at(1100) + 12, 560, 82, c);
-  s += fillPath(near.d, c.ground);
-  s += goalpost(300, near.at(300) + 2, 120, c.post);
-  s += `<g stroke="${c.yard}" stroke-width="3" opacity="0.5">${[180, 240, 360, 420].map(x => `<path d="M${x} ${r1(near.at(x) + 10)} l-18 26"/>`).join('')}</g>`;
-  for (const x of [40, 95, 1500, 1556]) s += pine(x, near.at(x) + 6, between(100, 130), c.near, c.snowCap);
-  return { defs: glowDefs('lamp', c.lampGlow, c.lampGlowOpacity) + glowDefs('field', c.fieldGlow, c.fieldGlowOpacity), body: s };
+  reseed(53); bulbCount = 0;
+  let s = backdrop(c);
+  s += sailboat(900, 292, 0.7, c.sail, c, false);
+  s += bluffAndBeach(c, { snowCap: true }) + train(30, 400, c, false);
+  s += torreyPine(330, bluffAt(330) + 2, 70, c, true) + stairs(440, 700, c, true);
+  s += palm(60, bluffAt(60) + 4, 150, 14, c, { snow: true }) + palm(150, bluffAt(150) + 4, 120, -10, c, { snow: true });
+  s += beach(c);
+  s += lifeguard(860, 340, c, { snow: true });
+  s += surfer(740, 344, c, c.hat, c.board) + surfer(780, 346, c, c.bulbs[1], c.sail2);
+  s += castleSnowman(1010, 346, c);
+  s += goalpost(1180, 346, 96, c.gold) + `<ellipse cx="1240" cy="344" rx="8" ry="5" fill="${c.trunk}" transform="rotate(-18 1240 344)"/>`;
+  s += palm(1420, 338, 225, -20, c, { snow: true }) + palm(1500, 338, 255, 20, c, { snow: true }) + palm(1572, 340, 180, -14, c, { snow: true });
+  return { defs: defsFor(c), body: s };
 }
 
-function holiday(c) {
-  reseed(67);
-  const far = hills(258, 12, 1.4, 1.9), mid = hills(290, 8, 1.8, 0.2), near = hills(316, 5, 1.2, 1.2);
-  let s = fillPath(far.d, c.far);
-  for (let x = 0; x < W; x += between(26, 44)) if (x < 960 || x > 1340) s += pine(x, far.at(x) + 8, between(44, 76), c.mid, c.snowCap);
-  s += fillPath(mid.d, c.midGround);
-  s += cabin(1060, mid.at(1110) + 6, 120, 62, c);
-  s += decoratedTree(1250, mid.at(1250) + 6, 96, c);
-  s += fillPath(near.d, c.ground);
-  for (const x of [60, 120, 470, 1460, 1530]) s += pine(x, near.at(x) + 6, between(96, 130), c.near, c.snowCap);
-  [[680, 'red'], [716, 'gold'], [700, 'green']].forEach(([x, k], i) => {
-    const gx = x, gy = near.at(x) + 4, sz = 24 - i * 4;
-    s += `<rect x="${gx - sz / 2}" y="${gy - sz}" width="${sz}" height="${sz}" rx="2" fill="${c.gifts[k]}"/><rect x="${gx - 2}" y="${gy - sz}" width="4" height="${sz}" fill="${c.ribbon}"/>`;
-  });
-  return { defs: glowDefs('window', c.window, 0.55), body: s };
-}
-
+// New Year's: fireworks over the ocean, a lit pier, the Coaster on the bluff, champagne-gold on navy.
 function newyear(c) {
-  reseed(79);
+  reseed(79); bulbCount = 0;
   let s = '';
-  [[260, 90, 54, c.fw[0]], [520, 52, 40, c.fw[1]], [980, 76, 62, c.fw[2]], [1260, 46, 44, c.fw[0]], [1460, 104, 50, c.fw[1]], [740, 128, 30, c.fw[2]]]
-    .forEach(([x, y, r, col]) => { s += `<circle cx="${x}" cy="${y}" r="${r * 1.5}" fill="${col}" opacity="${c.burstHalo}"/>` + firework(x, y, r, col); });
-  s += confettiPieces(46, c.fw, 230);
-  s += skyline(312, c);
-  s += fillPath(hills(318, 3, 1, 0).d, c.ground);
-  return { defs: '', body: s };
+  [[240, 122, 46, 0], [520, 104, 36, 1], [900, 118, 50, 2], [1180, 100, 38, 0], [1420, 124, 44, 1], [700, 156, 28, 2]]
+    .forEach(([x, y, r, k]) => { s += `<circle cx="${x}" cy="${y}" r="${r * 1.2}" fill="${c.fw[k]}" opacity="0.06"/>` + firework(x, y, r, c.fw[k]); });
+  s += confetti(34, c.fw, 220);
+  s += backdrop(c);
+  s += `<g stroke="${c.fw[0]}" stroke-width="2" stroke-linecap="round" opacity="0.3"><path d="M840 262 h60"/><path d="M1180 258 h50"/><path d="M520 270 h40"/></g>`;
+  s += sailboat(760, 296, 0.7, c.sail, c, true) + sailboat(1160, 292, 0.6, c.sail2, c, true);
+  s += pier(1360, 1600, 304, c, true);
+  s += bluffAndBeach(c) + train(30, 400, c, true);
+  s += torreyPine(330, bluffAt(330) + 2, 70, c) + stairs(440, 700, c);
+  s += palm(60, bluffAt(60) + 4, 150, 14, c, { lights: true }) + palm(150, bluffAt(150) + 4, 120, -10, c, { lights: true });
+  s += beach(c);
+  s += lifeguard(880, 340, c, { lights: true }) + fireRing(1010, 342, c, true);
+  s += palm(1250, 340, 215, -18, c, { lights: true }) + palm(1560, 338, 200, -16, c, { lights: true });
+  return { defs: defsFor(c) + sceneStyle(), body: s };
 }
+
+// ---- Palettes --------------------------------------------------------------------------------
+
+const BASE_DAY = {
+  far: '#9CCBD0', bluff: '#D9B98A', bluffDark: '#C29A68', plant: '#6FA06A', water: '#5DB4C0', water2: '#3E9AAE', glint: '#E8FAFB', foam: '#FFFFFF',
+  sand: '#F0DDB0', sandDark: '#DEC58F', palm: '#2A8A5E', palmDark: '#1C6F4C', trunk: '#8A6A4A', hull: '#2C4A5C', sail: '#FFF8EA', sail2: '#F0C8A0',
+  hat: '#D2343F', fur: '#FFFDF6', bulbs: ['#E0343F', '#F5B52E', '#2FA066', '#FFE6A0'], bulbGlow: 0.28, gold: '#F2B632', glowLight: '#FFD27A',
+  rock: '#8F8C86', seaLion: '#7A5A48', seaLionDark: '#5E4436', board: '#FFF3D6', boardStripe: '#D2343F',
+  gifts: { red: '#C8323C', gold: '#E2A92E', green: '#1F7A4F' }, ribbon: '#FFF8EA', towerBody: '#F4EAD4', towerRoof: '#C8323C',
+  trainBody: '#E9EEF0', trainStripe: '#2E7FA0', trainWin: '#8FC7D8', rail: '#6A5A48', pineTree: '#3F7A52', window: '#FFD27A',
+  fog: '#FFFFFF', fogOp: 0, snow: '#FFFFFF', paradeGlow: 0.18, reflect: 0.3, sparkle: 0.7, skin: '#D9A47E', castle: '#F0DDB0', fire: '#F08A2E', fw: ['#C9A23A', '#7A8496', '#D4607A']
+};
+const BASE_NIGHT = {
+  far: '#16405A', bluff: '#3A4A52', bluffDark: '#2A383F', plant: '#1F4A42', water: '#0C3550', water2: '#0A2A44', glint: '#7FB6D6', foam: '#9FD0E6',
+  sand: '#4A5A5A', sandDark: '#364448', palm: '#0F4A3E', palmDark: '#0A382F', trunk: '#1E2A2E', hull: '#0A1C28', sail: '#CFE0E6', sail2: '#E8B8A0',
+  hat: '#E24A52', fur: '#F4F0E6', bulbs: ['#FF5A63', '#FFD36B', '#52D69A', '#FFF0C0'], bulbGlow: 0.4, gold: '#FFD36B', glowLight: '#FFD36B',
+  rock: '#3E4A52', seaLion: '#6A5448', seaLionDark: '#4E3E36', board: '#E8E0C8', boardStripe: '#E24A52',
+  gifts: { red: '#D8434B', gold: '#E8B84A', green: '#2FA070' }, ribbon: '#F2E6C8', towerBody: '#8A99A0', towerRoof: '#D8434B',
+  trainBody: '#6E8590', trainStripe: '#3AA0C8', trainWin: '#FFD36B', rail: '#2A363C', pineTree: '#154035', window: '#FFD36B',
+  fog: '#9FB6C8', fogOp: 0, snow: '#DCE8F0', paradeGlow: 0.35, reflect: 0.45, sparkle: 0.8, skin: '#9A7A62', castle: '#8A8E86', fire: '#FF9A3D', fw: ['#E6C46A', '#D8DEE8', '#F28CA0']
+};
 
 const SCENES = {
-  halloween: {
-    draw: halloween,
-    defs: c => glowDefs('glow', c.glow, c.glowOpacity) + glowDefs('window', c.window, 0.55),
-    night: { far: '#1A1030', near: '#0C0816', ground: '#07040D', bat: '#05030A', batOpacity: 0.9, window: '#FFB547', glow: '#FF8C2B', glowOpacity: 0.45, pumpkin: '#FF8C2B', pumpkinDark: '#D9650F', stem: '#3D5A2A', face: '#FFE08A' },
-    day: { far: '#8E6A8C', near: '#4A2C4E', ground: '#3A2240', bat: '#3A2240', batOpacity: 0.85, window: '#FFC15A', glow: '#FF9A3D', glowOpacity: 0.3, pumpkin: '#F07B1C', pumpkinDark: '#C85E0E', stem: '#4E6A2E', face: '#FFE6A3' }
-  },
-  harvest: {
-    draw: harvest,
-    night: { far: '#2A1C14', mid: '#1C130D', near: '#120C08', window: '#FFB547', leaves: ['#B5531A', '#C98A1E', '#8A3A14', '#9A7A22'], stalk: '#3A2A16', hay: '#4A3618', hayRing: '#2E2010', pumpkin: '#D9651A', pumpkinDark: '#A84A10' },
-    day: { far: '#D9B98C', mid: '#A9794A', near: '#6E4A2A', window: '#FFD27A', leaves: ['#D2691E', '#E0A93B', '#B5421A', '#A8A23A'], stalk: '#8A6A2E', hay: '#D9AE5A', hayRing: '#A87E34', pumpkin: '#E87A1E', pumpkinDark: '#C25E10' }
-  },
-  salute: {
-    draw: salute,
-    night: { far: '#141C2E', mid: '#0E1524', near: '#090E18', flagRed: '#A8323E', flagWhite: '#E6E9F0', flagBlue: '#2A3F78' },
-    day: { far: '#B9C2B0', mid: '#7E8C6E', near: '#4E5A40', flagRed: '#B22234', flagWhite: '#FFFFFF', flagBlue: '#2B3F7A' }
-  },
-  thanksgiving: {
-    draw: thanksgiving,
-    night: { far: '#26141F', mid: '#1B0E17', near: '#12090F', window: '#FFB547', goose: '#3A2433', fence: '#2A1822', leaves: ['#A8283F', '#C98A1E', '#8A3A14'], pumpkin: '#D9651A', pumpkinDark: '#A84A10', gourd: '#C9A23A', gourdDark: '#9A7A22', stem: '#3D5A2A', hay: '#3E2A1A', hayRing: '#2A1C12' },
-    day: { far: '#D8B8A8', mid: '#A8786E', near: '#6E4450', window: '#FFD27A', goose: '#6E4450', fence: '#5A3640', leaves: ['#C2334D', '#E0A93B', '#B5531A'], pumpkin: '#E87A1E', pumpkinDark: '#C25E10', gourd: '#E8C25B', gourdDark: '#C49A2E', stem: '#4E6A2E', hay: '#D9AE5A', hayRing: '#A87E34' }
+  sdpalms: { draw: sdpalms, night: { ...BASE_NIGHT, far: '#27456A', water: '#16405E', water2: '#102F4C', bluff: '#46505A', sand: '#55605E' }, day: { ...BASE_DAY } },
+  sdparade: {
+    draw: sdparade,
+    night: { ...BASE_NIGHT, far: '#102A4A', water: '#08243E', water2: '#061B31', bluff: '#2A3A48', bluffDark: '#1E2B36', sand: '#3A4650', sandDark: '#2A343C', paradeGlow: 0.45, reflect: 0.6 },
+    day: { ...BASE_DAY, far: '#C79A8A', water: '#E8A878', water2: '#C9806A', glint: '#FFE3B0', bluff: '#C98A60', bluffDark: '#A96C48', sand: '#EBC893', sandDark: '#D6AE78', sail: '#FFEBD0', sail2: '#FFC9A0', palm: '#2B6E58', palmDark: '#1F5744', glowLight: '#FFB347', reflect: 0.5, paradeGlow: 0.3, trunk: '#6E4E3C' }
   },
   frost: {
     draw: frost,
-    night: { far: '#16233A', mid: '#0F1A2C', midGround: '#1A2840', near: '#0A1220', ground: '#22324C', snowCap: '#C9D8EE', ice: '#2E4466', iceLine: '#8FB0D8' },
-    day: { far: '#C9D6E6', mid: '#3E5A6E', midGround: '#E4ECF4', near: '#2E4A5E', ground: '#F4F8FC', snowCap: '#FFFFFF', ice: '#BFD6EC', iceLine: '#FFFFFF' }
+    night: { ...BASE_NIGHT, far: '#1E2F40', water: '#16303F', water2: '#12283A', bluff: '#2E3D49', bluffDark: '#223039', plant: '#22443F', sand: '#46545C', sandDark: '#364249', palm: '#1C4A44', palmDark: '#143A36', fog: '#8FA6BA', fogOp: 0.34, glint: '#6E90A8' },
+    day: { ...BASE_DAY, far: '#B8C8D0', water: '#9FB8C2', water2: '#8CA8B6', glint: '#E6EEF2', bluff: '#BDBFB8', bluffDark: '#9DA29E', plant: '#7E9A8C', sand: '#DEDACE', sandDark: '#CAC8BC', palm: '#4E7A70', palmDark: '#3C6660', trunk: '#6E6A62', pineTree: '#5E8678', fog: '#F2F6F8', fogOp: 0.62, towerBody: '#EDEAE0', towerRoof: '#B85A55', trainBody: '#DCE2E4' }
   },
   snowgame: {
     draw: snowgame,
-    night: { far: '#14202A', mid: '#0D161E', near: '#0A1218', ground: '#1E2C38', snowCap: '#C9D8EE', rim: '#3A5468', lamp: '#FFF4D6', lampGlow: '#FFE9B0', lampGlowOpacity: 0.55, fieldGlow: '#BFF5D5', fieldGlowOpacity: 0.22, post: '#E8C25B', yard: '#C9D8EE' },
-    day: { far: '#C9D6DE', mid: '#4A6070', near: '#2E4452', ground: '#F4F8FA', snowCap: '#FFFFFF', rim: '#8AA2B2', lamp: '#FFFFFF', lampGlow: '#FFFFFF', lampGlowOpacity: 0.5, fieldGlow: '#FFFFFF', fieldGlowOpacity: 0.3, post: '#D9A21A', yard: '#9FB4C4' }
-  },
-  holiday: {
-    draw: holiday,
-    night: { far: '#13261C', mid: '#0C1A13', midGround: '#1C2E26', near: '#08120D', ground: '#24382E', snowCap: '#D8E6DE', smoke: '#5A6E64', window: '#FFC15A', door: '#2A1A10', wreath: '#3E8A5A', bulbs: ['#FF5E5E', '#FFD166', '#6FD39A', '#7CC4FF'], bulbGlow: 0.35, star: '#FFD166', gifts: { red: '#C2333E', gold: '#C9A23A', green: '#2E7A50' }, ribbon: '#F2E6C8' },
-    day: { far: '#C9D8CE', mid: '#2E5A40', midGround: '#EEF3EF', near: '#1F4A33', ground: '#FAFCFA', snowCap: '#FFFFFF', smoke: '#B8C4BE', window: '#FFD27A', door: '#6E3A1E', wreath: '#1F6B45', bulbs: ['#D62E3A', '#E8A81E', '#1F8A50', '#2F7AC2'], bulbGlow: 0.25, star: '#E8A81E', gifts: { red: '#C2333E', gold: '#D9AE3A', green: '#1F6B45' }, ribbon: '#FFFFFF' }
+    night: { ...BASE_NIGHT, far: '#22364C', water: '#12334A', water2: '#0E2A3E', bluff: '#4A5E70', bluffDark: '#364858', sand: '#8EA4B8', sandDark: '#7A91A6', foam: '#DCE8F0', castle: '#B7C6D6', hat: '#E24A52', plant: '#6A8A92' },
+    day: { ...BASE_DAY, far: '#C3D6E0', water: '#6FB0C0', water2: '#5498AE', bluff: '#C9D4DA', bluffDark: '#A8B6BE', plant: '#9DB8B0', sand: '#F6FAFC', sandDark: '#E0EAF0', castle: '#EBE2CC', pineTree: '#4E8466', towerBody: '#FFFFFF' }
   },
   newyear: {
     draw: newyear,
-    night: { near: '#0B0B10', ground: '#060609', window: '#E6C46A', fw: ['#E6C46A', '#D8DEE8', '#F28CA0'], burstHalo: 0.06 },
-    day: { near: '#4A4A55', ground: '#3A3A44', window: '#FFE7A8', fw: ['#C9A23A', '#7A8496', '#D4607A'], burstHalo: 0.05 }
+    night: { ...BASE_NIGHT, far: '#17274F', water: '#0B1A3C', water2: '#081330', glint: '#9FB4E0', bluff: '#1E2A4A', bluffDark: '#151F3A', plant: '#1C3A44', sand: '#2E3858', sandDark: '#222B48', bulbs: ['#E6C46A', '#FFF1C9', '#C9A23A', '#F5D98A'], gold: '#E6C46A', glowLight: '#E6C46A', hat: '#D8434B', rock: '#2E3858', trunk: '#161C30', palm: '#10384A', palmDark: '#0B2C3A', reflect: 0.55, rail: '#1A2038' },
+    day: { ...BASE_DAY, far: '#A9B4CC', water: '#6C86B4', water2: '#566FA0', glint: '#E8EEFA', bluff: '#BDAE8E', bluffDark: '#9E8F70', sand: '#E8D9B4', sandDark: '#D2C29A', bulbs: ['#C9A23A', '#F5E3A8', '#A8801A', '#E6C46A'], gold: '#C9A23A', glowLight: '#F5D27A', reflect: 0.4, palm: '#2F6A5A', palmDark: '#22574A', fw: ['#C9A23A', '#7A8496', '#D4607A'] }
   }
 };
 
 mkdirSync(OUT, { recursive: true });
 for (const [name, scene] of Object.entries(SCENES)) {
   for (const variant of ['night', 'day']) {
-    const c = scene[variant];
-    const { defs, body } = scene.defs ? { defs: scene.defs(c), body: scene.draw(c) } : scene.draw(c);
+    const { defs, body } = scene.draw(scene[variant]);
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMax slice">
-  <!-- LENZONE ${name} scene (${variant}). Stylized and decorative. Generated by scripts/season-scenes.mjs. -->
+  <!-- LENZONE ${name} scene (${variant}): Solana Beach / North County San Diego. Stylized and decorative. Generated by scripts/season-scenes.mjs. -->
   <defs>${defs}</defs>
   ${body}
 </svg>

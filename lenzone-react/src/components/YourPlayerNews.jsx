@@ -41,10 +41,10 @@ export default function YourPlayerNews({ manager, notes, headlines, onRefresh })
   };
 
   return (
-    <div className="bg-[var(--surface)]/60 backdrop-blur-md border border-[var(--border)]/80 rounded-xl px-4 py-3">
+    <div className="bg-[var(--surface)] border border-[var(--border)] rounded-xl px-3 py-3 sm:px-4">
       <div className="flex items-center gap-2 mb-2">
         <UserRoundSearch className="w-4 h-4 text-[var(--accent)] shrink-0" />
-        <span className="tracking-wider text-xs uppercase font-semibold text-[var(--muted)]">Your player news</span>
+        <span className="tracking-wider text-xs uppercase font-semibold text-[var(--muted)]">Latest</span>
         <button
           type="button"
           onClick={handleRefresh}
@@ -62,9 +62,9 @@ export default function YourPlayerNews({ manager, notes, headlines, onRefresh })
           const content = (
             <>
               <span className="font-bold text-[var(--text)]">{n.player}</span>
-              {tag && <span className="text-[10px] font-semibold text-[var(--muted)]"> ({tag})</span>}
+              {tag && <span className="text-[11px] font-semibold text-[var(--muted)]"> ({tag})</span>}
               <span className="font-bold text-[var(--text)]">:</span> {n.headline}
-              {label && <span className="text-[10px] text-[var(--muted)]"> {label}</span>}
+              {label && <span className="text-[11px] text-[var(--muted)]"> {label}</span>}
             </>
           );
           // Only wrapped in a link when ESPN actually gave this player a real page to link to --
@@ -90,7 +90,7 @@ export default function YourPlayerNews({ manager, notes, headlines, onRefresh })
             className="group flex items-center gap-1.5 text-xs font-semibold text-[var(--text2)] hover:text-[var(--accent)] transition-colors duration-150"
           >
             <span className="truncate">{h.headline}</span>
-            <span className="text-[10px] text-[var(--muted)] shrink-0 font-normal">{sourceLabel(h.byline ? `ESPN — ${h.byline}` : 'ESPN', h.published)}</span>
+            <span className="text-[11px] text-[var(--muted)] shrink-0 font-normal">{sourceLabel(h.byline ? `ESPN — ${h.byline}` : 'ESPN', h.published)}</span>
             <ExternalLink className="w-2.5 h-2.5 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity duration-150" />
           </a>
         ))}

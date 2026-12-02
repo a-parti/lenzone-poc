@@ -24,7 +24,7 @@ function ProjectedPts({ id, weekProjections, scoringSettings, fallbackField, pla
       <span className={`font-bold text-sm ${hasReal ? color : "text-[var(--muted)]"}`}>
         {hasReal ? actualVal.toFixed(2) : "--"}
       </span>
-      {proj != null && <span className="text-[10px] text-[var(--proj)]">{proj.toFixed(2)}</span>}
+      {proj != null && <span className="text-[11px] text-[var(--proj)]">{proj.toFixed(2)}</span>}
     </span>
   );
 }
@@ -44,14 +44,14 @@ function TeamTotal({ starters, weekProjections, scoringSettings, fallbackField, 
   const anyStarterLive = (starters || []).some(id => id && id !== '0' && isLiveGame(byTeamWeek, playerLabel(playersDB, id)?.team, week));
   const postedColor = SCORE_COLOR[scoreState({ hasActual: anyPosted, isLive: anyStarterLive, actual: actualPosted, projected: projectedPosted })];
   return (
-    <div className="bg-[var(--bg)]/60 border border-[var(--border)]/60 rounded-lg px-3 py-2 mb-3 text-sm space-y-1.5">
+    <div className="bg-[var(--surface2)]/40 rounded-lg px-3 py-2 mb-3 text-sm space-y-1">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
-        <span className="tracking-wider text-[10px] uppercase font-semibold text-[var(--muted)]">Sleeper Projected Finish</span>
+        <span className="tracking-wider text-[11px] uppercase font-semibold text-[var(--muted)]">Projected finish</span>
         <span className="font-mono font-bold text-base text-[var(--proj)]">{anyProj ? projectedFinal.toFixed(2) : "--"}</span>
       </div>
       {anyPosted && (
         <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
-          <span className="tracking-wider text-[10px] uppercase font-semibold text-[var(--muted)] shrink-0">Posted So Far</span>
+          <span className="tracking-wider text-[11px] uppercase font-semibold text-[var(--muted)] shrink-0">Scored so far</span>
           <span className={`font-mono font-bold text-base ${postedColor}`}>{actualPosted.toFixed(2)}</span>
         </div>
       )}
@@ -75,7 +75,7 @@ const LIVE_ROW_CLASS = "bg-[var(--live)]/10 -mx-1.5 px-1.5 rounded border-l-2 bo
 // at the far end of the row) since it's a fact about that specific player, not a roster-wide stat
 // like the columns after it. Jersey number folds into the team tag ("MIA #2") instead of its own
 // column, freeing width for the name.
-const ROW_GRID = "grid grid-cols-[40px_34px_minmax(0,1fr)_76px_56px] items-center gap-1.5";
+const ROW_GRID = "grid grid-cols-[32px_34px_minmax(0,1fr)_64px_56px] items-center gap-1.5";
 
 export default function RosterList({ roster, startingSlots, irSlotCount = 0, playersDB, weekProjections, scoringSettings, fallbackField, playersPoints, byTeamWeek, week }) {
   const reserve = roster.reserve || [];
@@ -85,8 +85,8 @@ export default function RosterList({ roster, startingSlots, irSlotCount = 0, pla
     <>
       <TeamTotal starters={roster.starters} weekProjections={weekProjections} scoringSettings={scoringSettings} fallbackField={fallbackField} playersPoints={playersPoints} playersDB={playersDB} byTeamWeek={byTeamWeek} week={week} />
       <div className="flex items-center justify-between mb-1">
-        <p className="tracking-wider text-[10px] uppercase font-semibold text-[var(--muted)]">Starters</p>
-        <p className="text-[10px] text-[var(--muted)]">
+        <p className="tracking-wider text-[11px] uppercase font-semibold text-[var(--muted)]">Starters</p>
+        <p className="text-[11px] text-[var(--muted)]">
           <span className="text-[var(--proj)] font-semibold">proj</span> &middot; <span className="text-[var(--live)] font-semibold">live</span> &middot; <span className="text-[var(--pos)] font-semibold">final</span>
         </p>
       </div>
@@ -97,7 +97,7 @@ export default function RosterList({ roster, startingSlots, irSlotCount = 0, pla
           if (isEmpty) {
             return (
               <div key={i} className="flex items-center gap-2 text-sm">
-                <span className="text-[10px] font-mono text-[var(--muted)] w-9 shrink-0">{slot}</span>
+                <span className="text-[11px] font-mono text-[var(--muted)] w-9 shrink-0">{slot}</span>
                 <span className="text-[var(--muted)] italic">Empty</span>
               </div>
             );
@@ -107,7 +107,7 @@ export default function RosterList({ roster, startingSlots, irSlotCount = 0, pla
           const final = byTeamWeek?.[team]?.[week]?.state === 'post';
           return (
             <div key={i} className={`${ROW_GRID} text-sm py-0.5 ${live ? LIVE_ROW_CLASS : ""}`}>
-              <PlayerAvatar playerId={id} position={position} className="w-10 h-10" />
+              <PlayerAvatar playerId={id} position={position} className="w-8 h-8" />
               <div className="flex justify-center"><PositionBadge position={position} /></div>
               <div className="flex flex-col min-w-0">
                 <div className="flex items-center gap-1 min-w-0">
@@ -125,7 +125,7 @@ export default function RosterList({ roster, startingSlots, irSlotCount = 0, pla
 
       {irSlotCount > 0 && (
         <>
-          <p className="tracking-wider text-[10px] uppercase font-semibold text-[var(--muted)] mb-1">IR</p>
+          <p className="tracking-wider text-[11px] uppercase font-semibold text-[var(--muted)] mb-1">IR</p>
           <div className="space-y-1 mb-3">
             {Array.from({ length: irSlotCount }).map((_, i) => {
               const id = reserve[i];
@@ -137,7 +137,7 @@ export default function RosterList({ roster, startingSlots, irSlotCount = 0, pla
               const final = byTeamWeek?.[team]?.[week]?.state === 'post';
               return (
                 <div key={id} className={`${ROW_GRID} text-sm py-0.5 ${live ? LIVE_ROW_CLASS : ""}`}>
-                  <PlayerAvatar playerId={id} position={position} className="w-10 h-10" />
+                  <PlayerAvatar playerId={id} position={position} className="w-8 h-8" />
                   <div className="flex justify-center"><PositionBadge position={position} /></div>
                   <div className="flex flex-col min-w-0">
                     <div className="flex items-center gap-1 min-w-0">
@@ -155,7 +155,7 @@ export default function RosterList({ roster, startingSlots, irSlotCount = 0, pla
         </>
       )}
 
-      <p className="tracking-wider text-[10px] uppercase font-semibold text-[var(--muted)] mb-1">Bench</p>
+      <p className="tracking-wider text-[11px] uppercase font-semibold text-[var(--muted)] mb-1">Bench</p>
       <div className="space-y-1">
         {bench.length === 0 && <p className="text-[var(--muted)] italic text-sm">Empty</p>}
         {bench.map(id => {
@@ -164,7 +164,7 @@ export default function RosterList({ roster, startingSlots, irSlotCount = 0, pla
           const final = byTeamWeek?.[team]?.[week]?.state === 'post';
           return (
             <div key={id} className={`${ROW_GRID} text-sm py-0.5 ${live ? LIVE_ROW_CLASS : ""}`}>
-              <PlayerAvatar playerId={id} position={position} className="w-10 h-10" />
+              <PlayerAvatar playerId={id} position={position} className="w-8 h-8" />
               <div className="flex justify-center"><PositionBadge position={position} /></div>
               <div className="flex flex-col min-w-0">
                 <div className="flex items-center gap-1 min-w-0">

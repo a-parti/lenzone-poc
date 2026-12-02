@@ -14,7 +14,7 @@ function MyPlayersLine({ team, players, isLive }) {
           <React.Fragment key={p.playerId}>
             <span className={`inline-flex items-center gap-1 whitespace-nowrap ${p.isBench ? "opacity-60" : ""}`}>
               {p.isBench && (
-                <span className="text-[9px] font-bold uppercase px-1 rounded bg-[var(--surface2)] text-[var(--muted)] border border-[var(--border)]">Bench</span>
+                <span className="text-[11px] font-bold uppercase px-1 rounded bg-[var(--surface2)] text-[var(--muted)] border border-[var(--border)]">Bench</span>
               )}
               <PlayerNameButton playerId={p.playerId} name={p.name} position={p.position} className={`font-bold ${p.isBench ? "text-[var(--text2)]" : "text-[var(--accent)]"}`} />
               <span className="text-[var(--muted)]">{p.position}</span>
@@ -58,7 +58,7 @@ function GameDivider({ isNewDay, label }) {
     return (
       <div className="flex items-center gap-3 pt-1">
         <div className="flex-1 h-px bg-[var(--border2)]" />
-        <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--text2)] shrink-0">{label}</span>
+        <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text2)] shrink-0">{label}</span>
         <div className="flex-1 h-px bg-[var(--border2)]" />
       </div>
     );
@@ -89,16 +89,16 @@ export default function NflGamesPanel({ games, week, myTeamNflTeams, myPlayersBy
     return !g.kickoff || new Date(g.kickoff).getTime() >= now;
   });
   return (
-    <div className="bg-[var(--surface)]/60 backdrop-blur-md border border-[var(--border)] rounded-2xl p-4 sm:p-6">
-      <div className="flex items-center justify-between mb-1">
-        <p className="tracking-wider text-xs uppercase font-semibold text-[var(--muted)]">NFL Games &middot; Week {week}</p>
+    <div className="bg-[var(--surface)] border border-[var(--border)] rounded-xl shadow-sm p-3 sm:p-4">
+      <div className="flex items-center justify-between">
+        <p className="text-xs font-bold uppercase tracking-wider text-[var(--text2)]">NFL Games &middot; Week {week}</p>
         {selectedGames?.length > 0 && (
-          <button type="button" onClick={() => onClearGames?.()} className="text-[10px] font-semibold text-[var(--accent)] hover:text-[var(--accent-ink)]">
+          <button type="button" onClick={() => onClearGames?.()} className="text-[11px] font-semibold text-[var(--accent)] hover:text-[var(--accent-ink)] px-2 py-2.5 -my-2">
             Clear Highlight{selectedGames.length > 1 ? ` (${selectedGames.length})` : ""}
           </button>
         )}
       </div>
-      <div ref={scrollRef} className="space-y-2 max-h-[28rem] overflow-y-auto scroll-thin pr-1 mt-3">
+      <div ref={scrollRef} className="space-y-1.5 max-h-[28rem] overflow-y-auto scroll-thin pr-1 mt-2">
         {weekGames.map((g, idx) => {
           const prev = idx > 0 ? weekGames[idx - 1] : null;
           const isNewDay = prev ? dayKeyOf(g) !== dayKeyOf(prev) : false;
@@ -125,7 +125,7 @@ export default function NflGamesPanel({ games, week, myTeamNflTeams, myPlayersBy
               tabIndex={onToggleGame ? 0 : undefined}
               onClick={onToggleGame ? () => onToggleGame({ home: g.home, away: g.away }) : undefined}
               onKeyDown={onToggleGame ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onToggleGame({ home: g.home, away: g.away }); } } : undefined}
-              className={`rounded-xl px-3 sm:px-4 py-3 border-2 transition-all duration-150 ${onToggleGame ? "cursor-pointer" : ""} ${
+              className={`rounded-xl px-3 sm:px-4 py-2 border transition-colors duration-150 ${onToggleGame ? "cursor-pointer" : ""} ${
                 // A game with one of your players gets a different color per status -- amber while
                 // it's actually live (most urgent), accent while it just hasn't kicked off yet, a
                 // plain neutral surface once it's final (nothing left to watch there) -- so glancing
@@ -137,24 +137,24 @@ export default function NflGamesPanel({ games, week, myTeamNflTeams, myPlayersBy
                 // so "this game is selected" reads as one consistent highlight across both surfaces
                 // instead of two different colors for the same action.
                 isSelected
-                  ? "bg-[var(--coral)]/15 border-[var(--coral)] ring-2 ring-[var(--coral)]/60"
+                  ? "bg-[var(--coral)]/15 border-[var(--coral)]/60"
                   : involvesMyTeam && !isFinal
                     ? isLive
-                      ? "bg-[var(--live)]/15 border-[var(--live)]"
-                      : "bg-[var(--accent)]/15 border-[var(--accent)]"
+                      ? "bg-[var(--live)]/10 border-[var(--live)]/40"
+                      : "bg-[var(--accent)]/10 border-[var(--accent)]/40"
                     : "bg-[var(--surface2)]/50 border-transparent"
               }`}
             >
               <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-sm">
                 <div className="flex items-center gap-1 min-w-0" onClick={(e) => e.stopPropagation()}>
-                  <NflTeamLogo team={g.away} logoSize="w-7 h-7 sm:w-9 sm:h-9" />
+                  <NflTeamLogo team={g.away} logoSize="w-7 h-7" />
                   {awayCount > 0 && (
                     <span className="text-xs font-semibold text-[var(--accent)] shrink-0" title={`${awayCount} of your players are on ${g.away}`}>
                       {compactCounts ? `(${awayCount})` : <>({awayCount}<span className="hidden sm:inline"> of yours</span>)</>}
                     </span>
                   )}
                   <span className="text-[var(--muted)] shrink-0 text-xs">@</span>
-                  <NflTeamLogo team={g.home} logoSize="w-7 h-7 sm:w-9 sm:h-9" />
+                  <NflTeamLogo team={g.home} logoSize="w-7 h-7" />
                   {homeCount > 0 && (
                     <span className="text-xs font-semibold text-[var(--accent)] shrink-0" title={`${homeCount} of your players are on ${g.home}`}>
                       {compactCounts ? `(${homeCount})` : <>({homeCount}<span className="hidden sm:inline"> of yours</span>)</>}
@@ -180,7 +180,7 @@ export default function NflGamesPanel({ games, week, myTeamNflTeams, myPlayersBy
                 </div>
               </div>
               {(awayPlayers?.length > 0 || homePlayers?.length > 0) && (
-                <div className="mt-1.5 sm:pl-11 space-y-0.5" onClick={(e) => e.stopPropagation()}>
+                <div className="mt-1 sm:pl-9 space-y-0.5" onClick={(e) => e.stopPropagation()}>
                   {awayPlayers?.length > 0 && <MyPlayersLine team={g.away} players={awayPlayers} isLive={isLive} />}
                   {homePlayers?.length > 0 && <MyPlayersLine team={g.home} players={homePlayers} isLive={isLive} />}
                 </div>

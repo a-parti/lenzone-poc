@@ -5,7 +5,7 @@ import PlayerAvatar from './PlayerAvatar';
 import PlayerNameButton from './PlayerNameButton';
 import { useTeamColor } from '../context/TeamColorContext';
 import { playerLabel } from '../lib/players';
-import { CONF_STYLES } from '../lib/theme';
+import { CardHeader, Segmented } from './ui';
 
 function DraftPickCard({ p, conf, rosterIdMap, playersDB, teamsPerRound }) {
   const manager = rosterIdMap[p.roster_id] || `Roster ${p.roster_id}`;
@@ -15,22 +15,20 @@ function DraftPickCard({ p, conf, rosterIdMap, playersDB, teamsPerRound }) {
   // player's real, present-day info.
   const live = playersDB ? playerLabel(playersDB, p.player_id) : null;
   return (
-    <div className={`bg-[var(--surface)]/60 backdrop-blur-md border ${color.border} rounded-lg p-3 hover:border-[var(--border2)] transition-all duration-200`}>
-      <div className="flex items-start justify-between gap-2 mb-1.5">
-        <div className="flex items-center gap-2 min-w-0">
-          <PlayerAvatar playerId={p.player_id} position={p.metadata?.position} className="w-14 h-14" />
-          <PlayerNameButton playerId={p.player_id} name={playerName} position={p.metadata?.position} className="font-bold text-[var(--text)] text-base leading-tight truncate" />
-        </div>
-        <span className="text-xs font-extrabold text-[var(--text)] bg-[var(--surface2)] px-2 py-0.5 rounded shrink-0">
-          #{p.pick_no} ({p.round}.{p.pick_no - (p.round - 1) * teamsPerRound})
-        </span>
-      </div>
-      <div className="flex items-center gap-2 mb-1.5">
+    <div className={`h-full min-w-0 rounded-lg border ${color.border} bg-[var(--surface)]/60 p-2`}>
+      <div className="flex items-center justify-between gap-1">
+        <span className="text-[11px] font-extrabold text-[var(--muted)]">#{p.pick_no}</span>
+        <PlayerAvatar playerId={p.player_id} position={p.metadata?.position} className="w-6 h-6" />
         <PositionBadge position={p.metadata?.position} />
+      </div>
+      <div className="mt-1 min-w-0">
+        <PlayerNameButton playerId={p.player_id} name={playerName} position={p.metadata?.position} className="block max-w-full truncate text-left text-xs font-bold leading-tight text-[var(--text)]" />
+      </div>
+      <div className="mt-1 flex flex-wrap items-center gap-1">
         <NflTeamTag team={live?.team || p.metadata?.team} number={live?.number} />
         <InjuryBadge status={live?.injuryStatus} />
       </div>
-      <TeamName manager={manager} conf={conf} className="text-xs font-semibold truncate block" />
+      <TeamName manager={manager} conf={conf} showLogo={false} className="mt-1 block max-w-full truncate text-[11px] font-semibold" />
     </div>
   );
 }
@@ -52,44 +50,41 @@ export default function DraftBoardTab({ afcDraft, nfcDraft, afcRosterIdMap, nfcR
   // Picks per round from the draft itself rather than assuming 12 teams.
   const teamsPerRound = picksByRound[rounds[0]]?.length || 12;
 
-  return (
-    <div className="space-y-6">
-      <div className="flex items-center gap-4 bg-[var(--surface)]/60 backdrop-blur-md border border-[var(--border)]/80 p-4 rounded-xl">
-        <span className="tracking-wider text-xs uppercase font-semibold text-[var(--text2)]">Conference</span>
-        <div className="inline-flex rounded-lg bg-[var(--bg)] p-1 border border-[var(--border)]/80">
-          {["AFC", "NFC"].map(c => (
-            <button
-              key={c}
-              onClick={() => setConf(c)}
-              type="button"
-              aria-pressed={conf === c}
-              className={`px-3.5 py-2 rounded-md text-xs font-bold transition-all duration-200 ${
-                conf === c ? `${CONF_STYLES[c].button} text-white` : "text-[var(--text2)] hover:text-[var(--text)]"
-              }`}
-            >
-              {c}
-            </button>
-          ))}
-        </div>
-      </div>
+  const [scrolled, setScrolled] = useState(false);
 
-      {loading && <SkeletonRows rows={4} />}
+  return (
+    <div className="bg-[var(--surface)] border border-[var(--border)] rounded-xl shadow-sm overflow-hidden">
+      <CardHeader title="Draft Board" meta={rounds.length ? `${rounds.length} rounds, ${(draft?.picks || []).length} picks` : null}>
+        <Segmented size="sm" ariaLabel="Conference" options={[{ value: 'AFC', label: 'AFC' }, { value: 'NFC', label: 'NFC' }]} value={conf} onChange={setConf} />
+      </CardHeader>
+
+      {loading && <div className="p-4"><SkeletonRows rows={4} /></div>}
       {!loading && rounds.length === 0 && (
-        <div className="text-sm text-[var(--muted)] italic">No completed {conf} draft found yet.</div>
+        <div className="p-4 text-sm text-[var(--muted)]">No completed {conf} draft found yet.</div>
       )}
 
-      <div className="space-y-4">
-        {rounds.map(round => (
-          <div key={round}>
-            <p className="tracking-wider text-[10px] uppercase font-semibold text-[var(--muted)] mb-2">Round {round}</p>
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
-              {picksByRound[round].map(p => (
-                <DraftPickCard key={p.pick_no} p={p} conf={conf} rosterIdMap={rosterIdMap} playersDB={playersDB} teamsPerRound={teamsPerRound} />
+      {rounds.length > 0 && (
+        <>
+          <p className={`px-3 pt-2 text-xs font-semibold text-[var(--muted)] sm:hidden ${scrolled ? 'invisible' : ''}`}>Swipe sideways to see every pick.</p>
+          <div className="overflow-x-auto p-3 sm:p-4" onScroll={() => !scrolled && setScrolled(true)}>
+            <div className="grid gap-1.5" style={{ gridTemplateColumns: `2.25rem repeat(${teamsPerRound}, minmax(5.75rem, 1fr))`, minWidth: `${2.25 + teamsPerRound * 5.75}rem` }}>
+              <div />
+              {Array.from({ length: teamsPerRound }, (_, i) => (
+                <div key={i} className="px-1 text-center text-[11px] font-semibold uppercase tracking-wider text-[var(--muted)]">Pick {i + 1}</div>
+              ))}
+              {rounds.map(round => (
+                <React.Fragment key={round}>
+                  <div className="flex items-center justify-center text-xs font-extrabold text-[var(--text2)]">R{round}</div>
+                  {picksByRound[round].map(p => (
+                    <DraftPickCard key={p.pick_no} p={p} conf={conf} rosterIdMap={rosterIdMap} playersDB={playersDB} teamsPerRound={teamsPerRound} />
+                  ))}
+                  {Array.from({ length: Math.max(0, teamsPerRound - picksByRound[round].length) }, (_, i) => <div key={`gap-${i}`} />)}
+                </React.Fragment>
               ))}
             </div>
           </div>
-        ))}
-      </div>
+        </>
+      )}
     </div>
   );
 }

@@ -267,17 +267,18 @@ function valueTools(latestCompletedWeek, afcData, nfcData, afcSeason, nfcSeason,
 }
 
 // Trade grades ("who actually won the trade?"). Few sites grade trades after the fact; the common
-// tools judge a deal up front from rest-of-season values. This does both, in plain fantasy points
-// anyone can check in Sleeper:
-//   Lineup points since the trade -- the points the players you received scored in weeks YOU
-//     STARTED them, vs. the points the players you gave up scored in weeks their new team started
-//     them. Byes, injuries and duds count naturally (0 is 0); a throw-in who sits on your bench adds
-//     nothing, because he didn't help you. This is the headline number and the grade.
-//   Rest-of-season outlook -- Sleeper's projected points through Week 17 (fantasy playoffs
-//     included, scored with your league's rules) for the received players still on your roster.
-//     Shown for context; for a trade under MIN_GRADED_WEEKS old it's the only signal, so the grade
-//     reads "Too early".
-// Grade = the winning side's share of the lineup points both sides got from the trade.
+// tools judge a deal up front from rest-of-season values. This does both:
+//   Value over replacement since the trade -- for each player, his points in the weeks the team that
+//     got him STARTED him, minus what a replacement-level player at HIS POSITION scored those weeks
+//     (the same baseline the waiver and draft meters use). That makes position count: 15 points from
+//     a kicker or a deep-bench receiver isn't worth what 15 from a scarce position is. Byes, injuries
+//     and duds count naturally; a throw-in who sits on a bench adds nothing. This is the grade.
+//   Raw lineup points -- the same weeks' plain points, shown next to it so anyone can check them in
+//     Sleeper.
+//   Rest-of-season outlook -- Sleeper's projected points through Week 17 for the received players
+//     still on that roster. Shown for context; for a trade under MIN_GRADED_WEEKS old it's the only
+//     signal, so the grade reads "Too early".
+// Grade = the winning side's share of the (never negative) value over replacement both sides got.
 export const TRADE_GRADES = [
   { min: 0.8, label: 'Fleece' },
   { min: 0.65, label: 'Clear win' },
@@ -286,7 +287,7 @@ export const TRADE_GRADES = [
 ];
 export const LAST_PROJECTED_WEEK = 17;
 const MIN_GRADED_WEEKS = 3;
-const MIN_GRADED_TRADE_POINTS = 15;
+const MIN_GRADED_TRADE_VALUE = 15;
 export function tradeFleece(latestCompletedWeek, afcData, nfcData, afcSeason, nfcSeason, afcTransactions, nfcTransactions, playersDB, projectionsByWeek = {}) {
   const entries = confEntries(afcData, nfcData, afcSeason, nfcSeason);
   const position = (id) => playersDB?.[id]?.position || null;
@@ -369,22 +370,27 @@ export function tradeFleece(latestCompletedWeek, afcData, nfcData, afcSeason, nf
       if (sides.length < 2) return;
 
       const weeks = Math.max(0, latestCompletedWeek - startWeek + 1);
-      const totalPoints = sides.reduce((s, x) => s + x.points, 0);
+      // Grade on value over replacement (position-adjusted), floored at 0 so a side that got nothing
+      // useful doesn't make the other side's share meaningless.
+      const creditOf = (s) => Math.max(0, s.vor);
+      const totalValue = sides.reduce((s, x) => s + creditOf(x), 0);
       const totalProjected = sides.reduce((s, x) => s + x.projected, 0);
       sides.forEach(s => {
         const others = sides.filter(o => o !== s);
         const avgOther = (key) => others.reduce((sum, o) => sum + o[key], 0) / others.length;
-        s.net = s.points - avgOther('points');
+        s.net = s.vor - avgOther('vor');
         s.projectedNet = s.projected - avgOther('projected');
-        s.share = totalPoints > 0 ? s.points / totalPoints : 1 / sides.length;
+        s.share = totalValue > 0 ? creditOf(s) / totalValue : 1 / sides.length;
+        // Where that value came from, by position (e.g. { RB: 31, WR: -4 }).
+        s.byPosition = s.got.reduce((acc, p) => { if (p.pos) acc[p.pos] = (acc[p.pos] || 0) + p.vor; return acc; }, {});
       });
-      const leader = [...sides].sort((a, b) => b.points - a.points)[0];
-      const share = totalPoints > 0 ? leader.points / totalPoints : 0.5;
+      const leader = [...sides].sort((a, b) => b.vor - a.vor)[0];
+      const share = totalValue > 0 ? creditOf(leader) / totalValue : 0.5;
       const projLeader = [...sides].sort((a, b) => b.projected - a.projected)[0];
       const projShare = totalProjected > 0 ? projLeader.projected / totalProjected : 0.5;
       let grade;
       if (weeks < MIN_GRADED_WEEKS) grade = 'Too early';
-      else if (totalPoints < MIN_GRADED_TRADE_POINTS) grade = 'Even';
+      else if (totalValue < MIN_GRADED_TRADE_VALUE) grade = 'Even';
       else grade = (TRADE_GRADES.find(g => share >= g.min) || TRADE_GRADES[TRADE_GRADES.length - 1]).label;
       const winner = grade === 'Too early' || grade === 'Even' ? null : leader.manager;
       trades.push({
@@ -394,7 +400,7 @@ export function tradeFleece(latestCompletedWeek, afcData, nfcData, afcSeason, nf
     });
   });
 
-  // Meter: net lineup points from trades old enough to grade.
+  // Meter: net value over replacement from trades old enough to grade.
   const byManager = {};
   trades.forEach(tr => tr.sides.forEach(s => {
     const row = byManager[s.manager] || (byManager[s.manager] = { manager: s.manager, conf: s.conf, net: 0, trades: 0, won: 0, lost: 0, early: 0 });

@@ -67,7 +67,7 @@ export default function CommandPalette({ tabs, onSelect, open, setOpen, playersD
   const totalResults = matchedTabs.length + matchedTeams.length + matchedPlayers.length;
 
   return (
-    <div className="fixed inset-0 z-[100] bg-[var(--bg)]/70 backdrop-blur-sm flex items-start justify-center pt-[15vh] p-4" onClick={() => setOpen(false)}>
+    <div className="fixed inset-0 z-[100] bg-[var(--bg)]/70 backdrop-blur-sm flex items-start justify-center pt-[8vh] sm:pt-[15vh] p-3 sm:p-4" onClick={() => setOpen(false)}>
       <div
         className="w-full max-w-lg bg-[var(--surface)] border border-[var(--border)] rounded-2xl shadow-2xl overflow-hidden animate-fade-in-up"
         onClick={(e) => e.stopPropagation()}
@@ -81,7 +81,7 @@ export default function CommandPalette({ tabs, onSelect, open, setOpen, playersD
             placeholder="Jump to a page, team, or player..."
             className="bg-transparent border-0 outline-none text-[var(--text)] placeholder:text-[var(--muted)] w-full font-display text-lg"
           />
-          <kbd className="text-[10px] font-mono text-[var(--muted)] bg-[var(--surface2)] border border-[var(--border)] rounded px-1.5 py-0.5 shrink-0">Esc</kbd>
+          <kbd className="text-[11px] font-mono text-[var(--muted)] bg-[var(--surface2)] border border-[var(--border)] rounded px-1.5 py-0.5 shrink-0">Esc</kbd>
         </div>
         <div className="max-h-96 overflow-y-auto scroll-thin pb-2">
           {totalResults === 0 && <p className="px-4 py-3 text-sm text-[var(--muted)] italic">No matches</p>}
@@ -115,7 +115,7 @@ export default function CommandPalette({ tabs, onSelect, open, setOpen, playersD
                 >
                   <Users className="w-4 h-4 text-[var(--muted)] shrink-0" />
                   <span className="font-semibold text-sm text-[var(--text)] flex-1 truncate">{displayName(t.manager, t.conf)}</span>
-                  <span className="text-[10px] font-bold text-[var(--muted)] uppercase">{t.conf}</span>
+                  <span className="text-[11px] font-bold text-[var(--muted)] uppercase">{t.conf}</span>
                 </button>
               ))}
             </>
@@ -133,7 +133,7 @@ export default function CommandPalette({ tabs, onSelect, open, setOpen, playersD
                 >
                   <User className="w-4 h-4 text-[var(--muted)] shrink-0" />
                   <span className="font-semibold text-sm text-[var(--text)] flex-1 truncate">{p.name}</span>
-                  <span className="text-[10px] font-mono text-[var(--muted)]">{p.position} &middot; {p.team}</span>
+                  <span className="text-[11px] font-mono text-[var(--muted)]">{p.position} &middot; {p.team}</span>
                 </button>
               ))}
             </>

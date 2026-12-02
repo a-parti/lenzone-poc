@@ -17,14 +17,14 @@ function HighlightCard({ icon: Icon, label, name, nameManager, value, accent, on
     <button
       type="button"
       onClick={onClick}
-      className={`text-left bg-[var(--surface)]/60 backdrop-blur-md border border-[var(--border)]/80 rounded-xl p-4 hover:border-[var(--border2)] hover:scale-[1.01] transition-all duration-200 ${SWIPE_ITEM}`}
+      className={`text-left bg-[var(--surface)] border border-[var(--border)] rounded-xl p-3 sm:p-4 hover:border-[var(--border2)] transition-colors ${SWIPE_ITEM}`}
     >
       <div className="flex items-center gap-2 mb-2">
         <Icon className={`w-4 h-4 ${accent}`} />
-        <span className="tracking-wider text-[10px] uppercase font-semibold text-[var(--muted)]">{label}</span>
+        <span className="tracking-wider text-[11px] uppercase font-semibold text-[var(--muted)]">{label}</span>
       </div>
       <div className="flex items-center gap-2.5">
-        {logoUrl && <img src={logoUrl} alt="" className="w-12 h-12 rounded-full object-cover shrink-0" />}
+        {logoUrl && <img src={logoUrl} alt="" className="w-9 h-9 rounded-full object-cover shrink-0" />}
         <div className="min-w-0">
           {/* line-clamp-2, not truncate -- the two-team cards (Closest Game, Biggest Blowout) show
               "TeamA vs TeamB", which routinely runs longer than the single-manager cards now that
@@ -49,11 +49,11 @@ function MatchupHighlightCard({ icon: Icon, label, teamA, teamB, teamALabel = te
     <button
       type="button"
       onClick={onClick}
-      className={`text-left bg-[var(--surface)]/60 backdrop-blur-md border border-[var(--border)]/80 rounded-xl p-4 hover:border-[var(--border2)] hover:scale-[1.01] transition-all duration-200 ${SWIPE_ITEM}`}
+      className={`text-left bg-[var(--surface)] border border-[var(--border)] rounded-xl p-3 sm:p-4 hover:border-[var(--border2)] transition-colors ${SWIPE_ITEM}`}
     >
       <div className="flex items-center gap-2 mb-2">
         <Icon className={`w-4 h-4 ${accent}`} />
-        <span className="tracking-wider text-[10px] uppercase font-semibold text-[var(--muted)]">{label}</span>
+        <span className="tracking-wider text-[11px] uppercase font-semibold text-[var(--muted)]">{label}</span>
       </div>
       <div className="space-y-1">
         <div className="flex items-baseline justify-between gap-2">
@@ -101,7 +101,7 @@ export default function WeeklyHighlights({
   );
   if (!awards) {
     return (
-      <div className="bg-[var(--surface)]/60 backdrop-blur-md border border-[var(--border)]/80 rounded-xl p-4 text-sm text-[var(--muted)] italic">
+      <div className="bg-[var(--surface)] border border-[var(--border)] rounded-xl p-3 sm:p-4 text-sm text-[var(--muted)]">
         No live scores yet for Week {week}. Highlights populate once Sleeper reports scores.
       </div>
     );

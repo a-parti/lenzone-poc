@@ -1,41 +1,42 @@
 import React, { useMemo, useRef, useState } from 'react';
 import ExportControls from './ExportControls';
 import TeamMiniLogo from './TeamMiniLogo';
-import ScrollCue from './ScrollCue';
+import ScrollCue, { useNarrowScreen } from './ScrollCue';
 import useElementPngExport from '../hooks/useElementPngExport';
 import { useNameDisplay } from '../context/NameDisplayContext';
 import { useMatchupPreview } from '../context/MatchupPreviewContext';
 import { useRosterModal } from '../context/RosterModalContext';
 import { useMyTeam } from '../context/MyTeamContext';
 import { STANDINGS_PTS } from '../lib/terms';
+import Abbr from './Abbr';
+import { CardHeader } from './ui';
 
 // The "fun" visuals: Luck of the Week + Boom or Bust (Matchups) and Luck Meter + Season Heat Map
 // (Standings). Each is a card with the same Light/Dark/Copy PNG export as the other charts so it
 // can be pasted into Teams. Data comes from lib/funStats.js (real posted scores only).
 
-function FunCard({ title, subtitle, chartId, children }) {
+export function FunCard({ title, subtitle, chartId, children }) {
   const exportRef = useRef(null);
   const imageExport = useElementPngExport(exportRef, `lenzone-${chartId}`, { minWidth: 1000 });
+  // A short subtitle rides in the header line; a long one becomes a hint above the chart.
+  const shortHint = typeof subtitle === 'string' && subtitle.length <= 40;
   return (
-    <div ref={exportRef} data-mode={imageExport.exportTheme} data-scheme={imageExport.scheme} className="bg-[var(--surface)] border border-[var(--border)] rounded-xl p-4 sm:p-5">
-      <div className="flex items-start justify-between gap-3 mb-3 flex-wrap">
-        <div>
-          <h3 className="font-display text-lg font-bold text-[var(--text)]">{title}</h3>
-          {subtitle && <p className="text-xs text-[var(--muted)] mt-0.5">{subtitle}</p>}
-        </div>
-        <div data-export-ignore="true">
-          <ExportControls
-            theme={imageExport.exportTheme}
-            onThemeChange={imageExport.setExportTheme}
-            onCopy={imageExport.copyPng}
-            onDownload={imageExport.downloadPng}
-            exporting={imageExport.exporting}
-            copyState={imageExport.copyState}
-            downloadState={imageExport.downloadState}
-          />
-        </div>
+    <div ref={exportRef} data-mode={imageExport.exportTheme} data-scheme={imageExport.scheme} className="bg-[var(--surface)] border border-[var(--border)] rounded-xl overflow-hidden shadow-sm">
+      <CardHeader title={title} meta={shortHint ? subtitle : null}>
+        <ExportControls
+          theme={imageExport.exportTheme}
+          onThemeChange={imageExport.setExportTheme}
+          onCopy={imageExport.copyPng}
+          onDownload={imageExport.downloadPng}
+          exporting={imageExport.exporting}
+          copyState={imageExport.copyState}
+          downloadState={imageExport.downloadState}
+        />
+      </CardHeader>
+      <div className="p-3 sm:p-4">
+        {subtitle && !shortHint && <p className="mb-2 text-xs text-[var(--text2)]">{subtitle}</p>}
+        {children}
       </div>
-      {children}
     </div>
   );
 }
@@ -76,9 +77,17 @@ const signed = (v, digits = 1) => {
 // Luck of the Week: x = your score, y = what your opponents scored (average of both games). The
 // dashed diagonal is "even"; the median lines split the league into four labeled corners.
 // ---------------------------------------------------------------------------------------------
-const SW = 760, SH = 460, SM = { top: 24, right: 24, bottom: 48, left: 60 };
+// Two viewBoxes so the text renders near 1:1: the wide one is capped at its own width (centered)
+// instead of stretching to a 1,300px card (which blew the text up to ~23px), and the narrow one is
+// sized for a phone (the wide one shrank to ~6px there). F = axis font size, R = logo radius.
+const LUCK_SIZES = {
+  wide: { SW: 900, SH: 440, SM: { top: 24, right: 24, bottom: 48, left: 60 }, F: 13, R: 15, CORNER: 14 },
+  narrow: { SW: 340, SH: 400, SM: { top: 16, right: 14, bottom: 44, left: 44 }, F: 11.5, R: 12, CORNER: 11.5 }
+};
 
 export function LuckOfTheWeek({ week, rows, logoMap }) {
+  const narrow = useNarrowScreen();
+  const { SW, SH, SM, F, R, CORNER } = narrow ? LUCK_SIZES.narrow : LUCK_SIZES.wide;
   const { displayName } = useNameDisplay();
   const { openPreview } = useMatchupPreview();
   const [hover, setHover] = useState(null);
@@ -106,7 +115,7 @@ export function LuckOfTheWeek({ week, rows, logoMap }) {
   // cross-conference only / no wins.
   const ring = resultColor;
   const corner = (x, y, anchor, text, color) => (
-    <text x={x} y={y} textAnchor={anchor} fontSize={14} fontWeight={900} letterSpacing="0.14em" fill={color} opacity={0.9}>{text}</text>
+    <text x={x} y={y} textAnchor={anchor} fontSize={CORNER} fontWeight={900} letterSpacing={narrow ? '0.08em' : '0.14em'} fill={color} opacity={0.9}>{text}</text>
   );
   const hovered = hover ? points.find(p => p.manager === hover) : null;
 
@@ -116,7 +125,7 @@ export function LuckOfTheWeek({ week, rows, logoMap }) {
       title={`Luck of the Week -- Week ${week}`}
       subtitle="Your score vs. your opponents' average"
     >
-      <svg viewBox={`0 0 ${SW} ${SH}`} className="w-full h-auto" role="img" aria-label={`Week ${week} luck chart`}>
+      <svg viewBox={`0 0 ${SW} ${SH}`} className="mx-auto h-auto w-full" style={{ maxWidth: SW }} role="img" aria-label={`Week ${week} luck chart`}>
         {/* quadrant glows, each fading in from its corner */}
         <defs>
           {[['tr', 'var(--live)', '100%', '0%'], ['br', 'var(--pos)', '100%', '100%'], ['tl', 'var(--neg)', '0%', '0%'], ['bl', 'var(--accent)', '0%', '100%']].map(([id, color, cx, cy]) => (
@@ -138,8 +147,8 @@ export function LuckOfTheWeek({ week, rows, logoMap }) {
           <g key={t}>
             <line x1={px(t)} x2={px(t)} y1={SM.top} y2={SH - SM.bottom} stroke="var(--border)" strokeOpacity={0.5} />
             <line x1={SM.left} x2={SW - SM.right} y1={py(t)} y2={py(t)} stroke="var(--border)" strokeOpacity={0.5} />
-            <text x={px(t)} y={SH - SM.bottom + 20} textAnchor="middle" fontSize={13} fill="var(--muted)">{t}</text>
-            <text x={SM.left - 8} y={py(t)} textAnchor="end" dominantBaseline="middle" fontSize={13} fill="var(--muted)">{t}</text>
+            <text x={px(t)} y={SH - SM.bottom + 18} textAnchor="middle" fontSize={F} fill="var(--muted)">{t}</text>
+            <text x={SM.left - 8} y={py(t)} textAnchor="end" dominantBaseline="middle" fontSize={F} fill="var(--muted)">{t}</text>
           </g>
         ))}
         <line x1={px(lo)} y1={py(lo)} x2={px(hi)} y2={py(hi)} stroke="var(--text2)" strokeDasharray="6 5" opacity={0.6} />
@@ -149,10 +158,10 @@ export function LuckOfTheWeek({ week, rows, logoMap }) {
         {corner(SW - SM.right - 8, SH - SM.bottom - 12, 'end', 'CRUISED', 'var(--pos)')}
         {corner(SM.left + 8, SM.top + 22, 'start', 'TOUGH DRAW', 'var(--neg)')}
         {corner(SM.left + 8, SH - SM.bottom - 12, 'start', 'LUCKY BREAK', 'var(--accent)')}
-        <text x={(SM.left + SW - SM.right) / 2} y={SH - 8} textAnchor="middle" fontSize={13} fontWeight={700} fill="var(--muted)">Your score →</text>
-        <text x={16} y={(SM.top + SH - SM.bottom) / 2} textAnchor="middle" fontSize={13} fontWeight={700} fill="var(--muted)" transform={`rotate(-90 16 ${(SM.top + SH - SM.bottom) / 2})`}>Opponents' score →</text>
+        <text x={(SM.left + SW - SM.right) / 2} y={SH - 8} textAnchor="middle" fontSize={F} fontWeight={700} fill="var(--muted)">Your score →</text>
+        <text x={12} y={(SM.top + SH - SM.bottom) / 2} textAnchor="middle" fontSize={F} fontWeight={700} fill="var(--muted)" transform={`rotate(-90 12 ${(SM.top + SH - SM.bottom) / 2})`}>Opponents' avg score →</text>
         {points.map(p => {
-          const cx = px(p.score), cy = py(p.oppAvg), r = hover === p.manager ? 19 : 15;
+          const cx = px(p.score), cy = py(p.oppAvg), r = hover === p.manager ? R + 4 : R;
           const clip = `luck-${week}-${p.manager.replace(/[^a-zA-Z0-9]/g, '')}`;
           return (
             <g key={p.manager} onMouseEnter={() => setHover(p.manager)} onMouseLeave={() => setHover(null)}
@@ -167,14 +176,21 @@ export function LuckOfTheWeek({ week, rows, logoMap }) {
             </g>
           );
         })}
-        {hovered && (
-          <g pointerEvents="none">
-            <rect x={Math.min(px(hovered.score) + 22, SW - 260)} y={py(hovered.oppAvg) - 16} width={238} height={32} rx={7} fill="var(--surface)" stroke="var(--border2)" />
-            <text x={Math.min(px(hovered.score) + 32, SW - 250)} y={py(hovered.oppAvg) + 5} fontSize={14} fontWeight={700} fill="var(--text)">
-              {displayName(hovered.manager, hovered.conf).slice(0, 18)} · {hovered.score.toFixed(1)} vs {hovered.oppAvg.toFixed(1)}
-            </text>
-          </g>
-        )}
+        {hovered && (() => {
+          // Sits beside the dot (flipping left near the right edge) so it never covers the dot itself.
+          const tw = narrow ? 200 : 244;
+          const hx = px(hovered.score), hy = py(hovered.oppAvg);
+          const tx = hx + R + 10 + tw > SW - 4 ? hx - R - 10 - tw : hx + R + 10;
+          const ty = Math.max(SM.top, Math.min(SH - SM.bottom - 30, hy - 15));
+          return (
+            <g pointerEvents="none">
+              <rect x={Math.max(4, tx)} y={ty} width={tw} height={30} rx={7} fill="var(--surface)" stroke="var(--border2)" />
+              <text x={Math.max(4, tx) + 9} y={ty + 19} fontSize={F + 1} fontWeight={700} fill="var(--text)">
+                {displayName(hovered.manager, hovered.conf).slice(0, narrow ? 14 : 18)} · {hovered.score.toFixed(1)} vs {hovered.oppAvg.toFixed(1)}
+              </text>
+            </g>
+          );
+        })()}
       </svg>
       <ResultLegend />
     </FunCard>
@@ -204,21 +220,21 @@ export function BoomOrBust({ week, rows, pregameScores }) {
     const left = Math.min(i.pre, i.score), right = Math.max(i.pre, i.score);
     return (
       <button type="button" onClick={() => openPreview(i.manager, i.conf, week)}
-        className="w-full grid grid-cols-[1.5rem_minmax(0,9.5rem)_1fr_3.5rem] items-center gap-2 py-1 text-left hover:bg-[var(--surface2)]/60 rounded-lg px-1"
+        className="w-full grid grid-cols-[1.25rem_minmax(0,1fr)_3.25rem] sm:grid-cols-[1.5rem_minmax(0,9.5rem)_1fr_3.5rem] items-center gap-x-2 gap-y-1 py-1.5 sm:py-1 text-left hover:bg-[var(--surface2)]/60 rounded-lg px-1"
         title={`${displayName(i.manager, i.conf)}: projected ${i.pre.toFixed(1)}, scored ${i.score.toFixed(1)}`}>
         <span className="text-xs font-bold text-[var(--muted)] text-right">{rank}</span>
         <span className="flex items-center gap-1.5 min-w-0">
           <TeamMiniLogo manager={i.manager} size={20} />
           <span className="truncate text-xs font-semibold text-[var(--text)]">{displayName(i.manager, i.conf)}</span>
         </span>
-        <span className="relative h-5">
+        <span className="relative order-4 col-span-3 h-5 sm:order-none sm:col-span-1">
           <span className="absolute top-1/2 left-0 right-0 h-px bg-[var(--border)]" />
           <span className="absolute top-1/2 -translate-y-1/2 h-2 rounded-full"
             style={{ left: pos(left), width: `calc(${pos(right)} - ${pos(left)})`, background: boom ? `linear-gradient(90deg, transparent, ${color})` : `linear-gradient(270deg, transparent, ${color})`, boxShadow: `0 0 10px ${color}` }} />
           <span className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3 h-3 rounded-full border-2 border-[var(--text2)] bg-[var(--surface)]" style={{ left: pos(i.pre) }} />
           <span className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3.5 h-3.5 rounded-full" style={{ left: pos(i.score), backgroundColor: color, boxShadow: `0 0 8px ${color}` }} />
         </span>
-        <span className={`text-xs font-black text-right ${boom ? 'text-[var(--accent)]' : 'text-[var(--coral)]'}`}>{signed(i.delta)}</span>
+        <span className={`order-3 text-xs font-black text-right sm:order-none ${boom ? 'text-[var(--accent)]' : 'text-[var(--coral)]'}`}>{signed(i.delta)}</span>
       </button>
     );
   };
@@ -239,18 +255,35 @@ export function BoomOrBust({ week, rows, pregameScores }) {
 // ---------------------------------------------------------------------------------------------
 // Luck Meter: actual wins minus all-play expected wins, per conference.
 // ---------------------------------------------------------------------------------------------
-const ConfTag = ({ conf }) => <span className={`shrink-0 text-[10px] font-black px-1.5 py-0.5 rounded-full border ${conf === 'AFC' ? 'text-[var(--afc)] border-[var(--afc)]/40 bg-[var(--afc)]/10' : 'text-[var(--nfc)] border-[var(--nfc)]/40 bg-[var(--nfc)]/10'}`}>{conf}</span>;
+export const ConfTag = ({ conf }) => <span className={`shrink-0 text-[11px] font-black px-1.5 py-0.5 rounded-full border ${conf === 'AFC' ? 'text-[var(--afc)] border-[var(--afc)]/40 bg-[var(--afc)]/10' : 'text-[var(--nfc)] border-[var(--nfc)]/40 bg-[var(--nfc)]/10'}`}>{conf}</span>;
 
 // Team name with the other name (real name, or team name when showing real names) underneath.
-function TeamNameStack({ manager, conf, strong = false }) {
+export function TeamNameStack({ manager, conf, strong = false }) {
   const { mode, displayName, managerName } = useNameDisplay();
   const real = managerName(manager, conf);
   const secondary = mode === 'managers' ? (real ? manager : null) : real;
   return (
     <span className="min-w-0 flex-1 flex flex-col leading-tight text-left">
       <span className={`truncate text-xs text-[var(--text)] ${strong ? 'font-black' : 'font-semibold'}`}>{displayName(manager, conf)}</span>
-      {secondary && <span className="truncate text-[10px] font-medium text-[var(--muted)]">{secondary}</span>}
+      {secondary && <span className="truncate text-[11px] font-medium text-[var(--muted)]">{secondary}</span>}
     </span>
+  );
+}
+
+// Scale labels above a meter's bars, lined up with the dashed guides in each row. stops is a list
+// of [percent across the bar track, label]. Same three-column grid as the rows so it sits over the bars.
+export function MeterScale({ stops, cols = 'sm:grid-cols-[minmax(0,13rem)_1fr_minmax(7.5rem,11rem)]', gap = 'gap-x-3' }) {
+  return (
+    <div className={`grid ${gap} px-1 pb-1 ${cols}`} aria-hidden="true">
+      <div className="relative h-3.5 text-[11px] font-semibold tabular-nums leading-none text-[var(--muted)] sm:col-start-2">
+        {stops.map(([pct, label]) => (
+          <span key={pct} className="absolute top-0 whitespace-nowrap"
+            style={{ left: `${pct}%`, transform: pct === 0 ? 'none' : pct === 100 ? 'translateX(-100%)' : 'translateX(-50%)' }}>
+            {label}
+          </span>
+        ))}
+      </div>
+    </div>
   );
 }
 
@@ -275,7 +308,7 @@ function DivergingMeterBody({ items, posLabel, negLabel, digits = 1, unit, empty
     const positive = i.value >= 0;
     return (
       <button key={i.manager} type="button" onClick={() => openRoster(i.manager, i.conf)}
-        className="w-full grid grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,13rem)_1fr_7.5rem] items-center gap-x-2 gap-y-1 py-1.5 text-left hover:bg-[var(--surface2)]/60 px-1"
+        className="w-full grid grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,13rem)_1fr_minmax(7.5rem,11rem)] items-center gap-x-3 gap-y-1 py-1.5 text-left hover:bg-[var(--surface2)]/60 px-1"
         title={i.title}>
         <span className="order-1 sm:order-none flex items-center gap-1.5 min-w-0">
           <TeamMiniLogo manager={i.manager} size={20} />
@@ -291,17 +324,19 @@ function DivergingMeterBody({ items, posLabel, negLabel, digits = 1, unit, empty
         </span>
         <span className="order-2 sm:order-none text-right leading-tight">
           <span className={`block text-xs font-black ${rounded(i) === 0 ? 'text-[var(--muted)]' : positive ? 'text-[var(--pos)]' : 'text-[var(--neg)]'}`}>{signed(i.value, digits)} {unit}</span>
-          {i.detail && <span className="block whitespace-nowrap text-[10px] font-medium text-[var(--muted)]">{i.detail}</span>}
+          {i.detail && <span className="block whitespace-nowrap text-[11px] font-medium text-[var(--muted)]">{i.detail}</span>}
         </span>
       </button>
     );
   };
   return (
-    <div className="max-w-3xl mx-auto divide-y divide-[var(--border2)]">
+    <div className="divide-y divide-[var(--border2)]">
+      {/* Scale: the dashed guides in each row sit at these values (0 is the solid centre line). */}
+      <MeterScale stops={[[0, signed(-maxAbs, digits)], [25, signed(-maxAbs / 2, digits)], [50, '0'], [75, signed(maxAbs / 2, digits)], [100, signed(maxAbs, digits)]]} />
       {groups.map(g => (
         <div key={g.key} className="py-1.5">
           <div className="flex items-center gap-2 px-1 py-1">
-            <span className="text-[10px] font-black uppercase tracking-[0.25em] whitespace-nowrap" style={{ color: g.color }}>{g.label}</span>
+            <span className="text-[11px] font-black uppercase tracking-[0.18em] whitespace-nowrap" style={{ color: g.color }}>{g.label}</span>
             <span className="h-[3px] flex-1 rounded-full"
               style={{ background: `linear-gradient(90deg, ${sideShade(g.rows[0], g.color)}, ${sideShade(g.rows[g.rows.length - 1], g.color)})` }} />
           </div>
@@ -325,9 +360,9 @@ export function LuckMeter({ luck }) {
     <FunCard
       chartId="luck-meter"
       title="Luck Meter"
-      subtitle={`${STANDINGS_PTS.short} you got vs. what you'd get playing everyone`}
+      subtitle={<>League Points (<Abbr term="LP" />) you got vs. what you'd get playing everyone. Right = luckier than your scoring deserves, left = unluckier.</>}
     >
-      <DivergingMeterBody items={items} posLabel="Lucky" negLabel="Unlucky" unit={STANDINGS_PTS.short} />
+      <DivergingMeterBody items={items} posLabel="Lucky" negLabel="Unlucky" unit={<Abbr term="LP" />} />
     </FunCard>
   );
 }
@@ -386,10 +421,17 @@ export function SitStartMeter({ rows }) {
     <FunCard
       chartId="sit-start-meter"
       title="Sit/Start Meter"
-      subtitle="Points you left on the bench. % is how much of your best possible lineup you started."
+      subtitle="Points you left on the bench. Less left on the bench is better. % is how much of your best possible lineup you started."
     >
       {!list.length ? <p className="py-6 text-center text-sm text-[var(--muted)]">Waiting on player data.</p> : (
-        <div className="max-w-3xl mx-auto divide-y divide-[var(--border)]/70">
+        <div className="divide-y divide-[var(--border)]/70">
+          <div className="flex items-center gap-2 pb-2 text-[11px] font-semibold text-[var(--muted)]">
+            <span>Fewer left on the bench (better)</span>
+            <span className="h-2 w-24 rounded-full" style={{ background: 'linear-gradient(90deg, color-mix(in srgb, var(--neg) 40%, transparent), var(--neg))' }} />
+            <span>More left (worse)</span>
+          </div>
+          <MeterScale cols="sm:grid-cols-[minmax(0,13rem)_1fr_7rem]" gap="gap-x-2"
+            stops={[[0, '0'], [25, String(Math.round(maxLeft / 4))], [50, String(Math.round(maxLeft / 2))], [75, String(Math.round(maxLeft * 0.75))], [100, `${Math.round(maxLeft)} pts`]]} />
           {list.map(r => (
             <button key={r.manager} type="button" onClick={() => openRoster(r.manager, r.conf)}
               className="w-full grid grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,13rem)_1fr_7rem] items-center gap-x-2 gap-y-1 py-1.5 text-left hover:bg-[var(--surface2)]/60 px-1"
@@ -405,7 +447,7 @@ export function SitStartMeter({ rows }) {
               </span>
               <span className="order-2 sm:order-none text-right leading-tight">
                 <span className="block text-xs font-black text-[var(--text)]">{r.left.toFixed(1)} pts</span>
-                <span className="block text-[10px] font-medium text-[var(--muted)]">{r.pct.toFixed(1)}%</span>
+                <span className="block text-[11px] font-medium text-[var(--muted)]">{r.pct.toFixed(1)}%</span>
               </span>
             </button>
           ))}
@@ -416,8 +458,9 @@ export function SitStartMeter({ rows }) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Trade grades (Fleece meter): real lineup points since each trade, plus each traded player's
-// week-by-week line so you can see how he's done since the deal.
+// Trade grades (Fleece meter): each trade is graded on value over replacement (a player's points in
+// weeks his new team started him, minus a replacement-level player at his position), with the raw
+// lineup points shown beside it, plus each traded player's week-by-week line since the deal.
 // ---------------------------------------------------------------------------------------------
 const GRADE_STYLE = {
   Fleece: 'bg-[var(--neg)] text-[var(--surface)]',
@@ -465,9 +508,9 @@ export function TradeCard({ trade }) {
     <div className="rounded-lg border border-[var(--border)] p-3">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold text-[var(--muted)]">
         <span className="flex flex-wrap items-center gap-2">
-          <span className={`rounded-full px-2 py-0.5 text-[10px] font-black uppercase tracking-wider ${GRADE_STYLE[trade.grade]}`}>{trade.grade}</span>
-          {winnerSide && <span className="text-[var(--text2)]">{displayName(winnerSide.manager, winnerSide.conf)} got {Math.round(trade.share * 100)}% of the lineup points</span>}
-          {trade.hasPicks && <span className="rounded-full border border-dashed border-[var(--border2)] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[var(--text2)]" title="Draft picks have no points yet, so this grade only covers the players in the deal">Includes picks · players only graded</span>}
+          <span className={`rounded-full px-2 py-0.5 text-[11px] font-black uppercase tracking-wider ${GRADE_STYLE[trade.grade]}`}>{trade.grade}</span>
+          {winnerSide && <span className="text-[var(--text2)]">{displayName(winnerSide.manager, winnerSide.conf)} got {Math.round(trade.share * 100)}% of the value over replacement</span>}
+          {trade.hasPicks && <span className="rounded-full border border-dashed border-[var(--border2)] px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider text-[var(--text2)]" title="Draft picks have no points yet, so this grade only covers the players in the deal">Includes draft picks · only players are graded</span>}
           {trade.grade === 'Too early' && (
             <span className="text-[var(--text2)]">
               {projLeader ? `Projections favor ${displayName(projLeader.manager, projLeader.conf)} (${Math.round(trade.projShare * 100)}%)` : 'Projections see it as even'}
@@ -479,22 +522,27 @@ export function TradeCard({ trade }) {
       <div className="grid gap-3 sm:grid-cols-2">
         {trade.sides.map(s => (
           <div key={s.rosterId} className="min-w-0">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-col gap-0.5 xl:flex-row xl:items-start xl:justify-between xl:gap-2">
               <span className="flex min-w-0 items-center gap-1.5 text-xs font-bold text-[var(--text)]">
                 <TeamMiniLogo manager={s.manager} size={18} />
                 <span className="truncate">{displayName(s.manager, s.conf)} got</span>
               </span>
-              <span className={`shrink-0 text-right text-xs font-black ${s.manager === trade.winner ? 'text-[var(--pos)]' : trade.winner ? 'text-[var(--neg)]' : 'text-[var(--text2)]'}`}>
-                {s.points.toFixed(1)} lineup pts
-                <span className="block text-[10px] font-semibold text-[var(--muted)]">{signed(s.vor, 0)} over replacement · {s.projected.toFixed(0)} proj. rest of season</span>
+              <span className={`text-xs font-black xl:shrink-0 xl:text-right ${s.manager === trade.winner ? 'text-[var(--pos)]' : trade.winner ? 'text-[var(--neg)]' : 'text-[var(--text2)]'}`}>
+                {signed(s.vor, 0)} over replacement
+                <span className="block text-[11px] font-semibold text-[var(--muted)]">{s.points.toFixed(1)} lineup pts · {s.projected.toFixed(0)} projected for the rest of the season</span>
               </span>
             </div>
+            {Object.entries(s.byPosition || {}).filter(([, v]) => Math.round(v) !== 0).length > 0 && (
+              <p className="mt-0.5 text-[11px] font-semibold tabular-nums text-[var(--text2)]">
+                {Object.entries(s.byPosition).filter(([, v]) => Math.round(v) !== 0).map(([pos, v]) => `${pos} ${signed(v, 0)}`).join(' · ')}
+              </p>
+            )}
             <ul className="mt-1.5 space-y-1">
               {s.got.map(p => (
-                <li key={p.id} className="flex items-center justify-between gap-2 text-[11px]">
-                  <span className="min-w-0 truncate text-[var(--text2)]">
+                <li key={p.id} className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-b border-[var(--border)]/60 pb-2 text-[11px] last:border-b-0 last:pb-0">
+                  <span className="min-w-0 text-[var(--text2)]">
                     <span className="font-semibold text-[var(--text)]">{p.name}</span>{[p.pos, p.team].filter(Boolean).length ? ` ${[p.pos, p.team].filter(Boolean).join(' · ')}` : ''}
-                    <span className="block text-[10px] text-[var(--muted)]">{p.points.toFixed(1)} pts in {p.starts} start{p.starts === 1 ? '' : 's'} · {signed(p.vor, 0)} over replacement{p.onRoster ? ` · ${p.projected.toFixed(0)} proj.` : ' · no longer on this roster'}</span>
+                    <span className="block text-[11px] text-[var(--muted)]">{p.points.toFixed(1)} pts in {p.starts} start{p.starts === 1 ? '' : 's'} · {signed(p.vor, 0)} over replacement{p.onRoster ? ` · ${p.projected.toFixed(0)} projected` : ' · no longer on this roster'}</span>
                   </span>
                   <PlayerTradeLine player={p} tradeWeek={trade.week} manager={s.manager} maxPts={maxPts} />
                 </li>
@@ -524,21 +572,28 @@ export function FleeceMeter({ data }) {
   const items = byTeam.map(t => ({
     manager: t.manager, conf: t.conf, value: t.net,
     detail: `${t.won}W ${t.lost}L${t.trades - t.early - t.won - t.lost ? ` ${t.trades - t.early - t.won - t.lost} even` : ''}`,
-    title: `${displayName(t.manager, t.conf)}: ${signed(t.net)} lineup points from trades (won ${t.won}, lost ${t.lost})${t.early ? `; ${t.early} too recent to grade` : ''}`
+    title: `${displayName(t.manager, t.conf)}: ${signed(t.net)} points over replacement from trades (won ${t.won}, lost ${t.lost})${t.early ? `; ${t.early} too recent to grade` : ''}`
   }));
   const shown = showAll ? trades : trades.slice(0, 5);
   return (
     <FunCard
       chartId="fleece-meter"
       title="Fleece Meter"
-      subtitle="Who actually won each trade? Lineup points = what the players you got scored in weeks you started them, minus what the players you gave up scored for their new team. Byes and injuries count. Graded after 3 weeks: Even under 55% of the points, Slight edge 55–65%, Clear win 65–80%, Fleece 80%+."
+      subtitle="Who actually won each trade, judged by how many points the players scored over a replacement-level player at the same position."
     >
+      <details className="mb-3 rounded-lg border border-[var(--border)] bg-[var(--surface2)]/50 px-3 py-2 text-xs text-[var(--text2)]" data-export-ignore="true">
+        <summary className="cursor-pointer font-bold text-[var(--text)]">How grades work</summary>
+        <div className="mt-2 space-y-1.5">
+          <p>Each player is scored only in the weeks his new team started him: his points minus what a replacement-level player at his position would have scored. Position counts, so a good RB is worth more than the same points from a position that is easy to fill. The raw lineup points are shown too. Byes and injuries count.</p>
+          <p>Trades are graded after 3 weeks, by the winner's share of the value over replacement: Even is under 55%, Slight edge 55–65%, Clear win 65–80%, Fleece 80% or more.</p>
+        </div>
+      </details>
       <DivergingMeterBody items={items} posLabel="Fleecers" negLabel="Fleeced" digits={0} unit="pts" emptyText="No trades old enough to grade yet." />
       {trades.length > 0 && (
         <div className="mt-4 space-y-2">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h4 className="text-xs font-bold uppercase tracking-wider text-[var(--text2)]">Trades</h4>
-            <span className="flex items-center gap-3 text-[10px] text-[var(--muted)]">
+            <h4 className="text-[11px] font-bold uppercase tracking-[0.18em] text-[var(--muted)]">Trades</h4>
+            <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[var(--muted)]">
               <span className="flex items-center gap-1"><span className="inline-block w-2 h-2 rounded-sm bg-[var(--accent)]" />started for new team</span>
               <span className="flex items-center gap-1"><span className="inline-block w-2 h-2 rounded-sm bg-[var(--muted)]" />benched / elsewhere</span>
               <span className="flex items-center gap-1"><span className="inline-block w-2 h-2 rounded-sm bg-[var(--border2)] opacity-60" />before the trade</span>
@@ -627,7 +682,7 @@ export function SeasonHeatMap({ heat, weeks }) {
                         onKeyDown={cell ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openPreview(t.manager, t.conf, w); } } : undefined}
                         className={`h-8 min-w-[2.6rem] rounded-md grid place-items-center text-[11px] font-bold text-white transition-transform duration-150 ${cell ? 'cursor-pointer' : ''} ${isHover ? 'scale-[1.06]' : ''} ${isCell ? 'ring-2 ring-[var(--text)]' : ''}`}
                         style={cell ? { backgroundColor: heatColor(cell.pct), backgroundImage: 'linear-gradient(180deg, rgba(255,255,255,0.22), rgba(255,255,255,0) 55%)', boxShadow: cell.pct >= 0.85 ? `0 0 10px ${heatColor(cell.pct)}` : 'none', textShadow: '0 1px 2px rgba(0,0,0,0.45)' } : { backgroundColor: 'var(--surface2)' }}
-                        title={cell ? `${displayName(t.manager, t.conf)} -- Week ${w}: ${cell.score.toFixed(1)} (click for matchups)` : 'No score'}
+                        title={cell ? `${displayName(t.manager, t.conf)} -- Week ${w}: ${cell.score.toFixed(1)} (tap for the matchup)` : 'No score'}
                       >
                         {cell ? Math.round(cell.score) : '–'}
                       </div>
@@ -710,11 +765,11 @@ export function DraftValueMeter({ data }) {
       {data?.best?.length > 0 && (
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
           <div>
-            <h4 className="mb-1 text-xs font-bold uppercase tracking-wider text-[var(--text2)]">Best picks</h4>
+            <h4 className="mb-1 text-[11px] font-bold uppercase tracking-[0.18em] text-[var(--muted)]">Best picks</h4>
             <ul className="space-y-1">{data.best.map(p => <PickLine key={p.playerId} pick={p} />)}</ul>
           </div>
           <div>
-            <h4 className="mb-1 text-xs font-bold uppercase tracking-wider text-[var(--text2)]">Worst picks</h4>
+            <h4 className="mb-1 text-[11px] font-bold uppercase tracking-[0.18em] text-[var(--muted)]">Worst picks</h4>
             <ul className="space-y-1">{data.worst.map(p => <PickLine key={p.playerId} pick={p} />)}</ul>
           </div>
         </div>

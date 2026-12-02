@@ -107,7 +107,7 @@ export default function TradeDeadlineBanner({ deadlineWeek, nflWeek, seasonYear,
       title="Trade deadline: end of Monday Night Football"
       aside={countdown && (
         <div className="text-right shrink-0">
-          <div className="font-display text-2xl sm:text-3xl font-extrabold leading-none tabular-nums">{countdown}</div>
+          <div className="font-display text-xl sm:text-2xl font-extrabold leading-none tabular-nums">{countdown}</div>
           <div className="text-[11px] font-semibold uppercase tracking-wider opacity-80 mt-1">until MNF kickoff</div>
         </div>
       )}
@@ -125,12 +125,12 @@ const TONES = {
 
 function Shell({ tone, icon: Icon, title, children, aside, pulse = false }) {
   return (
-    <div role="status" className={`max-w-7xl mx-auto mb-6 rounded-2xl border-2 px-4 py-3 sm:px-5 sm:py-4 shadow-lg flex items-center gap-3 sm:gap-4 ${TONES[tone]}`}>
-      <span className={`grid place-items-center w-10 h-10 sm:w-12 sm:h-12 rounded-xl shrink-0 bg-[var(--surface)] text-[var(--banner-icon)] ${pulse ? 'animate-pulse' : ''}`}>
-        <Icon className="w-5 h-5 sm:w-6 sm:h-6" />
+    <div role="status" className={`max-w-7xl mx-auto mb-4 rounded-xl border px-3 py-2 sm:px-4 flex items-center gap-3 ${TONES[tone]}`}>
+      <span className={`grid place-items-center w-9 h-9 rounded-lg shrink-0 bg-[var(--surface)] text-[var(--banner-icon)] ${pulse ? 'animate-pulse' : ''}`}>
+        <Icon className="w-5 h-5" />
       </span>
       <div className="min-w-0 flex-1">
-        <div className="font-display text-base sm:text-xl font-extrabold leading-tight">{title}</div>
+        <div className="font-display text-base font-extrabold leading-tight">{title}</div>
         <div className="text-xs sm:text-sm mt-0.5 text-[var(--text2)]">{children}</div>
       </div>
       {aside}

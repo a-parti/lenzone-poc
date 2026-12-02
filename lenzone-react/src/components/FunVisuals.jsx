@@ -455,7 +455,7 @@ function PlayerTradeLine({ player, tradeWeek, manager, maxPts }) {
   );
 }
 
-function TradeCard({ trade }) {
+export function TradeCard({ trade }) {
   const { displayName } = useNameDisplay();
   const winnerSide = trade.sides.find(s => s.manager === trade.winner);
   const projLeader = trade.sides.find(s => s.manager === trade.projectedLeader);

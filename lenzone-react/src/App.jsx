@@ -2347,6 +2347,9 @@ export default function App() {
               standings={[...afcStandings, ...nfcStandings]}
               luck={funLuck} boomBust={funBoomBust} seasonBoom={funSeasonBoom} sitStart={funSitStart}
               waiver={funWaiver} fleece={funFleece} prizes={prizeBadges} benchByWeek={funBenchByWeek} drama={dramaBoard}
+              standingsHistory={standingsHistory} playersDB={playersDB} draft={funDraft}
+              afcTransactions={afcTransactions} nfcTransactions={nfcTransactions}
+              afcRosterIdMap={afcData.rosterIdMap} nfcRosterIdMap={nfcData.rosterIdMap}
             />
           </Suspense>
         )}

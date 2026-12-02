@@ -52,6 +52,7 @@ const GraphsTab = lazy(() => import('./components/GraphsTab'));
 const MemesTab = lazy(() => import('./components/MemesTab'));
 // The Memes (🌶️) tab is switched off for everyone; set to true to bring it back.
 const MEMES_ENABLED = false;
+const DramaTab = lazy(() => import('./components/DramaTab'));
 const BroadcastGraphs = lazy(() => import('./components/BroadcastGraphs'));
 import StandingsBarChart from './components/StandingsBarChart';
 import { getRealName } from './lib/realNames';
@@ -934,7 +935,7 @@ function mergeMatchupWeek(previous, week, pairs) {
   };
 }
 
-const VALID_TABS = new Set(["home", "currentWeek", "standings", "matchups", "playoffs", "players", "memes", "teams", "charter"]);
+const VALID_TABS = new Set(["home", "currentWeek", "standings", "matchups", "playoffs", "players", "memes", "drama", "teams", "charter"]);
 // Old bookmarked hashes keep landing somewhere sensible after the navigation consolidation.
 const LEGACY_TAB_PARENTS = {
   // Graphs and trends live under Standings' "More stats".
@@ -1045,7 +1046,7 @@ export default function App() {
   const [isAdmin, setIsAdmin] = useState(() => localStorage.getItem('lenzone_admin') === 'true');
   // A deep link to the admin-only broadcast tab from a non-admin session (or to the Memes tab while
   // it's switched off) lands on Standings instead of a blank page.
-  useEffect(() => { if ((activeTab === "teams" && !isAdmin) || (activeTab === "memes" && !MEMES_ENABLED)) setActiveTab("standings"); }, [activeTab, isAdmin]);
+  useEffect(() => { if (((activeTab === "teams" || activeTab === "drama") && !isAdmin) || (activeTab === "memes" && !MEMES_ENABLED)) setActiveTab("standings"); }, [activeTab, isAdmin]);
   // Keeps the URL in sync even on first load (so the address bar always reflects real state,
   // ready to copy/share/bookmark).
   useEffect(() => {
@@ -1849,6 +1850,14 @@ export default function App() {
     () => weekTeamResults(selectedWeek, afcSeason, nfcSeason, schedule, afcManagers, nfcManagers),
     [selectedWeek, afcSeason, nfcSeason, schedule, afcManagers, nfcManagers]
   );
+  // Drama Meter input: every roster plus the live ESPN feeds (lib/dramaMeter.js).
+  const dramaInput = useMemo(() => ({
+    rosters: [
+      ...(afcData.rosters || []).map(r => ({ manager: r.manager, conf: 'AFC', players: r.players })),
+      ...(nfcData.rosters || []).map(r => ({ manager: r.manager, conf: 'NFC', players: r.players }))
+    ],
+    playersDB, headlines: nflHeadlines, notes: nflPlayerNotes
+  }), [afcData.rosters, nfcData.rosters, playersDB, nflHeadlines, nflPlayerNotes]);
   const funLuck = useMemo(
     () => allPlayLuck(latestCompletedWeek, afcSeason, nfcSeason, schedule, afcManagers, nfcManagers),
     [latestCompletedWeek, afcSeason, nfcSeason, schedule, afcManagers, nfcManagers]
@@ -1930,6 +1939,7 @@ export default function App() {
     { id: "playoffs", label: "Playoffs", shortLabel: "Playoffs", icon: GitBranch },
     // Memes is labeled with just the emoji (no icon); ariaLabel and keywords keep it findable.
     ...(MEMES_ENABLED ? [{ id: "memes", label: "🌶️", shortLabel: "🌶️", ariaLabel: "Memes", keywords: "memes gifs spicy" }] : []),
+    ...(isAdmin ? [{ id: "drama", label: "🔥", shortLabel: "🔥", ariaLabel: "Drama Meter", keywords: "drama controversy meter" }] : []),
     ...(isAdmin ? [{ id: "teams", label: "MS Teams Broadcast", shortLabel: "Broadcast", icon: Megaphone }] : [])
   ];
   // League is a sub-page of Standings, so Standings stays highlighted in the nav while it's open.
@@ -2271,32 +2281,36 @@ export default function App() {
               </div>
             ) : (
               <>
-                {latestCompletedWeek < SEASON_WEEKS && <WinAndIn teams={winAndIn} week={latestCompletedWeek + 1} />}
-                <div className="grid gap-4 lg:grid-cols-2">
-                  <PlayoffRace rows={nfcStandings} conf="NFC" />
-                  <PlayoffRace rows={afcStandings} conf="AFC" />
-                </div>
-                {latestCompletedWeek < SEASON_WEEKS && (
-                  <div className="grid gap-4 lg:grid-cols-2">
-                    <BubbleWatch rows={nfcStandings} conf="NFC" />
-                    <BubbleWatch rows={afcStandings} conf="AFC" />
-                  </div>
-                )}
-                <div className="grid gap-4 lg:grid-cols-2">
-                  <WildcardRace rows={nfcStandings} conf="NFC" latestCompletedWeek={latestCompletedWeek} />
-                  <WildcardRace rows={afcStandings} conf="AFC" latestCompletedWeek={latestCompletedWeek} />
-                </div>
-                {rootingGuide && (
-                  <WhoToRootFor
-                    guide={rootingGuide} week={latestCompletedWeek + 1} team={resolvedMyTeamManager} onPickTeam={chooseMyTeam}
-                    afcManagers={afcManagers} nfcManagers={nfcManagers}
-                  />
-                )}
+                {/* The winners bracket leads; the race cards render right under it (PlayoffsTab children). */}
                 <PlayoffsTab
                   afcStandings={afcStandings} nfcStandings={nfcStandings}
                   afcPostseason={afcPostseason} nfcPostseason={nfcPostseason}
                   currentWeek={nflState.week || 1} latestCompletedWeek={latestCompletedWeek}
-                />
+                >
+                  <div className="space-y-6">
+                    {latestCompletedWeek < SEASON_WEEKS && <WinAndIn teams={winAndIn} week={latestCompletedWeek + 1} />}
+                    <div className="grid gap-4 lg:grid-cols-2">
+                      <PlayoffRace rows={nfcStandings} conf="NFC" />
+                      <PlayoffRace rows={afcStandings} conf="AFC" />
+                    </div>
+                    {latestCompletedWeek < SEASON_WEEKS && (
+                      <div className="grid gap-4 lg:grid-cols-2">
+                        <BubbleWatch rows={nfcStandings} conf="NFC" />
+                        <BubbleWatch rows={afcStandings} conf="AFC" />
+                      </div>
+                    )}
+                    <div className="grid gap-4 lg:grid-cols-2">
+                      <WildcardRace rows={nfcStandings} conf="NFC" latestCompletedWeek={latestCompletedWeek} />
+                      <WildcardRace rows={afcStandings} conf="AFC" latestCompletedWeek={latestCompletedWeek} />
+                    </div>
+                    {rootingGuide && (
+                      <WhoToRootFor
+                        guide={rootingGuide} week={latestCompletedWeek + 1} team={resolvedMyTeamManager} onPickTeam={chooseMyTeam}
+                        afcManagers={afcManagers} nfcManagers={nfcManagers}
+                      />
+                    )}
+                  </div>
+                </PlayoffsTab>
               </>
             )}
           </div>
@@ -2418,6 +2432,9 @@ export default function App() {
               </div>
           </div>
         )}
+
+        {/* TAB: DRAMA METER (admin only) -- sourced public NFL drama per team. */}
+        {activeTab === "drama" && isAdmin && <DramaTab boardInput={dramaInput} />}
 
         {/* TAB: MEMES -- real memes and GIFs about how each team and its players did this week. */}
         {activeTab === "memes" && MEMES_ENABLED && (

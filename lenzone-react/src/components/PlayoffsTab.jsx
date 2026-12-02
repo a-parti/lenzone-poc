@@ -433,7 +433,9 @@ function BracketSection({ toilet, afc, nfc, currentWeek, activeManager, onHover,
   );
 }
 
-export default function PlayoffsTab({ afcStandings, nfcStandings, afcPostseason, nfcPostseason, currentWeek, latestCompletedWeek }) {
+// `children` (the race cards) render right under the winners bracket, ahead of the prize calculator
+// and the Toilet Bowl, so the bracket leads the tab.
+export default function PlayoffsTab({ afcStandings, nfcStandings, afcPostseason, nfcPostseason, currentWeek, latestCompletedWeek, children }) {
   const [hoveredManager, setHoveredManager] = useState(null);
   const [selectedManager, setSelectedManager] = useState(null);
   const [copiedSection, setCopiedSection] = useState(null);
@@ -474,6 +476,8 @@ export default function PlayoffsTab({ afcStandings, nfcStandings, afcPostseason,
         copied={copiedSection === 'winners'} onCopy={() => copySetup(false, winnersAfc, winnersNfc)}
         overallPrize={overallPrize}
       />
+
+      {children}
 
       <WineCalculator
         wineWeeks={wineWeeks} knownWineChoices={knownWineChoices} onChange={setWineWeeks}

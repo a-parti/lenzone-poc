@@ -214,10 +214,6 @@ function ConferenceTree({ conf, bracket, mirrored, toilet, activeManager, onHove
 
   return (
     <section className="playoff-conference-tree" style={{ '--conf': accent }}>
-      <div className="playoff-conf-heading">
-        <span className="playoff-conf-dot" />
-        <span>{conf}</span>
-      </div>
       <div className="playoff-stage-headings">
         {(mirrored ? [...stages].reverse() : stages).map(([key, title, week]) => (
           <div key={key}>

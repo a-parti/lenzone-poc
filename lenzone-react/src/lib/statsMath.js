@@ -138,15 +138,58 @@ export function computeStats(history, managers) {
 // Locks seeds 1-5 by total Standings Pts, then awards seed 6 to the highest-PF team among the
 // remaining 7 -- the same rule as seedConference()/rankConference(), applied to simulated end-states.
 // Seeds 1-2 (the top two by Standings Pts) also count toward byeCounts, matching buildPostseasonSeeds.
-function tallyPlayoffTeams(managers, state, counts, byeCounts) {
+function playoffTeams(managers, state) {
   const sorted = managers
     .map(m => ({ manager: m, pts: state[m].pts, pf: state[m].pf }))
     .sort((a, b) => b.pts - a.pts || b.pf - a.pf);
   const locked = sorted.slice(0, 5);
   const remaining = sorted.slice(5);
   const wildcard = [...remaining].sort((a, b) => b.pf - a.pf)[0];
-  [...locked, ...(wildcard ? [wildcard] : [])].forEach(t => counts[t.manager]++);
-  sorted.slice(0, 2).forEach(t => byeCounts[t.manager]++);
+  return {
+    playoff: [...locked, ...(wildcard ? [wildcard] : [])].map(t => t.manager),
+    bye: sorted.slice(0, 2).map(t => t.manager)
+  };
+}
+
+function tallyPlayoffTeams(managers, state, counts, byeCounts) {
+  const { playoff, bye } = playoffTeams(managers, state);
+  playoff.forEach(m => counts[m]++);
+  bye.forEach(m => byeCounts[m]++);
+}
+
+// Plays one simulated week into `state`. `onGame(key, winner)` (optional) reports each game's
+// winner -- key is "intra:A|B" or "cross:AFCTEAM|NFCTEAM" -- so callers can condition on outcomes.
+function simulateWeek(state, { afcPairs, nfcPairs, crossPairs }, afcStats, nfcStats, rng, onGame) {
+  const weekScores = {};
+  const resolveIntra = (pairs, stats) => {
+    pairs.forEach(([mA, mB]) => {
+      if (!state[mA] || !state[mB]) return;
+      const sA = stats[mA] || { mean: 100, std: 20 };
+      const sB = stats[mB] || { mean: 100, std: 20 };
+      const scoreA = gaussianRandom(sA.mean, sA.std, rng);
+      const scoreB = gaussianRandom(sB.mean, sB.std, rng);
+      weekScores[mA] = scoreA;
+      weekScores[mB] = scoreB;
+      state[mA].pf += scoreA;
+      state[mB].pf += scoreB;
+      if (scoreA > scoreB) state[mA].pts += 2.0;
+      else if (scoreB > scoreA) state[mB].pts += 2.0;
+      else { state[mA].pts += 1.0; state[mB].pts += 1.0; }
+      if (onGame) onGame(`intra:${mA}|${mB}`, scoreA > scoreB ? mA : scoreB > scoreA ? mB : null);
+    });
+  };
+  resolveIntra(afcPairs, afcStats);
+  resolveIntra(nfcPairs, nfcStats);
+
+  crossPairs.forEach(m => {
+    const a = weekScores[m.afcTeam];
+    const n = weekScores[m.nfcTeam];
+    if (a == null || n == null || !state[m.afcTeam] || !state[m.nfcTeam]) return;
+    if (a > n) state[m.afcTeam].pts += 1.0;
+    else if (n > a) state[m.nfcTeam].pts += 1.0;
+    else { state[m.afcTeam].pts += 0.5; state[m.nfcTeam].pts += 0.5; }
+    if (onGame) onGame(`cross:${m.afcTeam}|${m.nfcTeam}`, a > n ? m.afcTeam : n > a ? m.nfcTeam : null);
+  });
 }
 
 // Monte Carlo playoff odds for BOTH conferences at once. Each remaining week's intra-conference
@@ -178,36 +221,7 @@ export function simulateCombinedPlayoffOdds(
     afcBaseList.forEach(t => state[t.manager] = { pts: t.totalPts, pf: t.pf });
     nfcBaseList.forEach(t => state[t.manager] = { pts: t.totalPts, pf: t.pf });
 
-    remainingWeeks.forEach(({ afcPairs, nfcPairs, crossPairs }) => {
-      const weekScores = {};
-      const resolveIntra = (pairs, stats) => {
-        pairs.forEach(([mA, mB]) => {
-          if (!state[mA] || !state[mB]) return;
-          const sA = stats[mA] || { mean: 100, std: 20 };
-          const sB = stats[mB] || { mean: 100, std: 20 };
-          const scoreA = gaussianRandom(sA.mean, sA.std, rng);
-          const scoreB = gaussianRandom(sB.mean, sB.std, rng);
-          weekScores[mA] = scoreA;
-          weekScores[mB] = scoreB;
-          state[mA].pf += scoreA;
-          state[mB].pf += scoreB;
-          if (scoreA > scoreB) state[mA].pts += 2.0;
-          else if (scoreB > scoreA) state[mB].pts += 2.0;
-          else { state[mA].pts += 1.0; state[mB].pts += 1.0; }
-        });
-      };
-      resolveIntra(afcPairs, afcStats);
-      resolveIntra(nfcPairs, nfcStats);
-
-      crossPairs.forEach(m => {
-        const a = weekScores[m.afcTeam];
-        const n = weekScores[m.nfcTeam];
-        if (a == null || n == null || !state[m.afcTeam] || !state[m.nfcTeam]) return;
-        if (a > n) state[m.afcTeam].pts += 1.0;
-        else if (n > a) state[m.nfcTeam].pts += 1.0;
-        else { state[m.afcTeam].pts += 0.5; state[m.nfcTeam].pts += 0.5; }
-      });
-    });
+    remainingWeeks.forEach(week => simulateWeek(state, week, afcStats, nfcStats, rng));
 
     tallyPlayoffTeams(afcManagers, state, afcCounts, afcByeCounts);
     tallyPlayoffTeams(nfcManagers, state, nfcCounts, nfcByeCounts);
@@ -230,6 +244,88 @@ export function simulateCombinedPlayoffOdds(
     afcByeOdds: settlePlayoffOdds(pct(afcManagers, afcByeCounts), afcManagers, current, maxGain, gamesRemain, 2),
     nfcByeOdds: settlePlayoffOdds(pct(nfcManagers, nfcByeCounts), nfcManagers, current, maxGain, gamesRemain, 2)
   };
+}
+
+// "Who to Root For": one Monte Carlo over the rest of the season where NEXT week's games are
+// tracked individually. For every manager and every next-week game they are not in, it compares
+// their odds when each side wins. Same completed-week-only inputs and seed as the playoff odds, so
+// it never moves during live games. Odds are for a playoff spot, or for a bye once the spot is a
+// near-lock. Returns { [manager]: { metric, base, picks: [{ key, kind, winner, loser, ifWin, ifLose, swing }] } }.
+export function simulateRootingGuide(
+  afcManagers, nfcManagers, afcBaseList, nfcBaseList, afcStats, nfcStats,
+  afcScheduleByWeek, nfcScheduleByWeek, crossSchedule, latestCompletedWeek, seasonWeeks, simulations = 20000
+) {
+  const nextWeek = latestCompletedWeek + 1;
+  if (nextWeek > seasonWeeks) return {};
+  const rng = mulberry32(latestCompletedWeek + 1);
+  const weeks = [];
+  for (let w = nextWeek; w <= seasonWeeks; w++) {
+    weeks.push({
+      afcPairs: afcScheduleByWeek[w] || [],
+      nfcPairs: nfcScheduleByWeek[w] || [],
+      crossPairs: crossSchedule.filter(m => m.week === w)
+    });
+  }
+
+  const everyone = [...afcManagers, ...nfcManagers];
+  const afcSet = new Set(afcManagers);
+  const nfcSet = new Set(nfcManagers);
+  const base = {};
+  // tally[manager][gameKey][winner] = { n, playoff, bye }
+  const tally = {};
+  everyone.forEach(m => { base[m] = { n: 0, playoff: 0, bye: 0 }; tally[m] = {}; });
+
+  for (let sim = 0; sim < simulations; sim++) {
+    const state = {};
+    afcBaseList.forEach(t => state[t.manager] = { pts: t.totalPts, pf: t.pf });
+    nfcBaseList.forEach(t => state[t.manager] = { pts: t.totalPts, pf: t.pf });
+
+    const outcomes = [];
+    weeks.forEach((week, i) => simulateWeek(state, week, afcStats, nfcStats, rng, i === 0 ? (key, winner) => outcomes.push([key, winner]) : undefined));
+
+    const afc = playoffTeams(afcManagers, state);
+    const nfc = playoffTeams(nfcManagers, state);
+    const made = new Set([...afc.playoff, ...nfc.playoff]);
+    const byes = new Set([...afc.bye, ...nfc.bye]);
+    everyone.forEach(m => {
+      base[m].n++;
+      if (made.has(m)) base[m].playoff++;
+      if (byes.has(m)) base[m].bye++;
+    });
+    outcomes.forEach(([key, winner]) => {
+      if (!winner) return;
+      const [a, b] = key.slice(key.indexOf(':') + 1).split('|');
+      // An intra-conference game only matters to that conference; a cross game matters to both.
+      const sameConf = key.startsWith('intra:') ? (afcSet.has(a) ? afcSet : nfcSet) : null;
+      everyone.forEach(m => {
+        if (m === a || m === b || (sameConf && !sameConf.has(m))) return;
+        const cell = ((tally[m][key] ||= {})[winner] ||= { n: 0, playoff: 0, bye: 0 });
+        cell.n++;
+        if (made.has(m)) cell.playoff++;
+        if (byes.has(m)) cell.bye++;
+      });
+    });
+  }
+
+  const MIN_SAMPLES = 300;
+  const result = {};
+  everyone.forEach(m => {
+    const playoffPct = (base[m].playoff / base[m].n) * 100;
+    const metric = playoffPct >= 99.5 ? 'bye' : 'playoff';
+    const picks = [];
+    Object.entries(tally[m]).forEach(([key, cells]) => {
+      const sides = Object.entries(cells);
+      if (sides.length < 2 || sides.some(([, c]) => c.n < MIN_SAMPLES)) return;
+      const [[teamA, a], [teamB, b]] = sides;
+      const pctA = (a[metric] / a.n) * 100;
+      const pctB = (b[metric] / b.n) * 100;
+      const [winner, ifWin, loser, ifLose] = pctA >= pctB ? [teamA, pctA, teamB, pctB] : [teamB, pctB, teamA, pctA];
+      picks.push({ key, kind: key.startsWith('cross:') ? 'cross' : 'intra', winner, loser, ifWin, ifLose, swing: ifWin - ifLose });
+    });
+    picks.sort((x, y) => y.swing - x.swing);
+    result[m] = { metric, base: metric === 'bye' ? (base[m].bye / base[m].n) * 100 : playoffPct, picks };
+  });
+  return result;
 }
 
 // Real cross-conference results: compares each pairing's actual weekly Sleeper scores.
@@ -859,14 +955,22 @@ export function computeWinAndIn(conferenceStandings, scheduleByWeek, crossSchedu
     const pair = (scheduleByWeek[nextWeek] || []).find(([a, b]) => a === t.manager || b === t.manager);
     if (!pair) return;
     const opp = pair[0] === t.manager ? pair[1] : pair[0];
-    const hasCross = crossSchedule.some(c => c.week === nextWeek && (c.afcTeam === t.manager || c.nfcTeam === t.manager));
-    const after = t.totalPts + 2 + (hasCross ? 1 : 0);
+    const cross = crossSchedule.find(c => c.week === nextWeek && (c.afcTeam === t.manager || c.nfcTeam === t.manager));
+    const crossOpponent = cross ? (cross.afcTeam === t.manager ? cross.nfcTeam : cross.afcTeam) : null;
     const alreadyIn = threatsAt(t.totalPts, t.manager, null) < 5;
     const alreadyBye = threatsAt(t.totalPts, t.manager, null) < 2;
-    const threats = threatsAt(after, t.manager, opp);
-    const bye = !alreadyBye && threats < 2;
-    const playoff = !alreadyIn && threats < 5;
-    if (bye || playoff) results.push({ manager: t.manager, conf: t.conf, playoff, bye, opponent: opp });
+    // Threats if this team wins the given games. Beating the in-conference opponent also takes 2 LP
+    // away from that rival; the cross-conference game only adds this team's own +1 LP.
+    const threatsIf = (winsIntra, winsCross) =>
+      threatsAt(t.totalPts + (winsIntra ? 2 : 0) + (winsCross && cross ? 1 : 0), t.manager, winsIntra ? opp : null);
+    const both = threatsIf(true, true);
+    const bye = !alreadyBye && both < 2;
+    const playoff = !alreadyIn && both < 5;
+    if (!bye && !playoff) return;
+    // Which wins are actually needed for the best clinch on offer (bye, else playoff spot).
+    const limit = bye ? 2 : 5;
+    const needs = threatsIf(true, false) < limit ? 'intra' : (cross && threatsIf(false, true) < limit ? 'cross' : 'both');
+    results.push({ manager: t.manager, conf: t.conf, playoff, bye, opponent: opp, crossOpponent, needs });
   });
   return results;
 }

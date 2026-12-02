@@ -11,7 +11,7 @@ import {
   computeWeeklyAwards, buildConferenceList, rankConference, winProbability, roughWinProbability, computePointsAgainst, computeInConfRecord,
   computeCrossPointsAgainst, computeIntraGamesPlayed, computeInterGamesPlayed, buildStandingsHistory,
   buildWeeklyPfPaHistory,
-  buildPostseasonSeeds, computeRecentForm, computeOpponentsForWeek, computePrizeBadges, computeWinAndIn
+  buildPostseasonSeeds, computeRecentForm, computeOpponentsForWeek, computePrizeBadges, computeWinAndIn, simulateRootingGuide
 } from './lib/statsMath';
 import { HIGH_SCORE_PRIZES } from './lib/highScorePrizes';
 const RosterTab = lazy(() => import('./components/RosterTab'));
@@ -449,28 +449,137 @@ function PlayoffRace({ rows, conf }) {
   );
 }
 
-// "Win & In": who clinches a playoff spot or bye by winning both games next week (exact math, see
-// computeWinAndIn). Shows an honest empty state when nobody can clinch yet.
+// "Win & In": who clinches a playoff spot or bye with next week's wins (exact math, see
+// computeWinAndIn). Says which game(s) must be won: the in-conference game, the cross-conference
+// game, or both. Shows an honest empty state when nobody can clinch yet.
 function WinAndIn({ teams, week }) {
+  const otherConf = conf => (conf === 'AFC' ? 'NFC' : 'AFC');
   return (
     <div className="bg-[var(--surface)] border-2 border-[var(--live)]/40 rounded-xl px-4 py-3 shadow-sm">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <span className="font-display text-lg font-extrabold">Win &amp; In <span className="text-sm font-semibold text-[var(--muted)]">· Week {week}</span></span>
-        <span className="text-[11px] text-[var(--muted)]">Win both games this week and it's locked, no matter what else happens</span>
+        <span className="text-[11px] text-[var(--muted)]">Win the game(s) shown and it's locked, no matter what else happens</span>
       </div>
       {teams.length === 0 ? (
         <p className="mt-2 text-sm text-[var(--text2)]">Nobody can clinch with a win this week yet. The race is still wide open.</p>
       ) : (
         <ul className="mt-2 divide-y divide-[var(--border)]/60">
-          {teams.map(t => (
-            <li key={`${t.conf}:${t.manager}`} className="flex flex-wrap items-center justify-between gap-2 py-1.5 text-sm">
-              <span className="flex items-center gap-2 min-w-0">
-                <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${CONF_STYLES[t.conf].badge}`}>{t.conf}</span>
-                <TeamName manager={t.manager} conf={t.conf} className="font-semibold" />
-                <span className="text-[var(--muted)] text-xs">vs</span>
-                <TeamName manager={t.opponent} conf={t.conf} showLogo={false} className="text-xs text-[var(--text2)]" />
+          {teams.map(t => {
+            const needIntra = t.needs !== 'cross';
+            const needCross = t.needs !== 'intra' && t.crossOpponent;
+            return (
+              <li key={`${t.conf}:${t.manager}`} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2 text-sm">
+                <span className="min-w-0">
+                  <span className="flex items-center gap-2">
+                    <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${CONF_STYLES[t.conf].badge}`}>{t.conf}</span>
+                    <TeamName manager={t.manager} conf={t.conf} className="font-semibold" />
+                  </span>
+                  <span className="mt-0.5 block text-[11px] text-[var(--text2)]">
+                    {needIntra && <>Beat <b>{t.conf}</b> opponent <TeamName manager={t.opponent} conf={t.conf} showLogo={false} className="inline font-semibold" /></>}
+                    {needIntra && needCross && ' and '}
+                    {needCross && <>Beat <b>{otherConf(t.conf)}</b> opponent <TeamName manager={t.crossOpponent} conf={otherConf(t.conf)} showLogo={false} className="inline font-semibold" /></>}
+                    <span className="text-[var(--muted)]">
+                      {t.needs === 'intra' ? ' · cross game not needed' : t.needs === 'cross' ? ' · in-conference game not needed' : t.crossOpponent ? ' · need both' : ''}
+                    </span>
+                  </span>
+                </span>
+                <span className="text-xs font-extrabold text-[var(--pos)]">{t.bye ? 'Clinches a bye' : 'Clinches a playoff spot'}</span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+// Teams within one week's best-case swing (3 LP) of the 5th-place LP line: those holding a spot who
+// could slip into the wild-card pool, and those outside who could climb into the top 5.
+const BUBBLE_LP_RANGE = 3;
+function BubbleWatch({ rows, conf }) {
+  const sorted = [...rows].sort((a, b) => b.totalPts - a.totalPts || b.pf - a.pf);
+  if (sorted.length < 7) return null;
+  const lastIn = sorted[4].totalPts;
+  const firstOut = sorted[5].totalPts;
+  const inSide = sorted.slice(0, 5).filter(t => t.totalPts - firstOut <= BUBBLE_LP_RANGE);
+  const outSide = sorted.slice(5).filter(t => lastIn - t.totalPts <= BUBBLE_LP_RANGE);
+  if (inSide.length === 0 && outSide.length === 0) return null;
+  const lp = n => (Number.isInteger(n) ? n : n.toFixed(1));
+  const Row = ({ team, rank, label, tone }) => (
+    <li className="flex items-center justify-between gap-3 py-1.5 text-sm">
+      <span className="flex items-center gap-2 min-w-0">
+        <span className="w-5 shrink-0 text-[var(--muted)] font-bold tabular-nums">{rank}</span>
+        <TeamName manager={team.manager} conf={conf} className="font-semibold" />
+      </span>
+      <span className="shrink-0 text-right tabular-nums leading-tight">
+        <span className="block text-[var(--text2)]">{lp(team.totalPts)} LP</span>
+        <span className={`block text-[11px] font-bold ${tone}`}>{label}</span>
+      </span>
+    </li>
+  );
+  return (
+    <div className="bg-[var(--surface)] border border-[var(--border)] rounded-xl px-4 py-3 shadow-sm">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${CONF_STYLES[conf].badge}`}>{conf}</span>
+          <span className="tracking-wider text-xs uppercase font-semibold text-[var(--text2)]">On the bubble · Top-5 line</span>
+        </div>
+        <span className="text-[11px] text-[var(--muted)]">Within {BUBBLE_LP_RANGE} LP of the 5th spot (one week's best swing)</span>
+      </div>
+      <ol className="mt-2 divide-y divide-[var(--border)]/60">
+        {inSide.map(t => {
+          const rank = sorted.indexOf(t) + 1;
+          const cushion = t.totalPts - firstOut;
+          return <Row key={t.manager} team={t} rank={rank} tone="text-[var(--live)]" label={cushion === 0 ? 'In, level with the first team out' : `In, ${lp(cushion)} LP clear`} />;
+        })}
+        {outSide.map(t => {
+          const rank = sorted.indexOf(t) + 1;
+          const gap = lastIn - t.totalPts;
+          return <Row key={t.manager} team={t} rank={rank} tone="text-[var(--muted)]" label={gap === 0 ? 'Out, level with the 5th spot' : `Out, ${lp(gap)} LP back`} />;
+        })}
+      </ol>
+    </div>
+  );
+}
+
+// "Who to Root For": next week's games a manager is NOT in, ranked by how much each result moves
+// their odds (see simulateRootingGuide). Pick a team to see its list.
+function WhoToRootFor({ guide, week, team, onPickTeam, afcManagers, nfcManagers }) {
+  const confOf = m => (afcManagers.includes(m) ? 'AFC' : 'NFC');
+  const entry = team ? guide?.[team] : null;
+  const picks = (entry?.picks || []).filter(p => p.swing >= 1).slice(0, 4);
+  const metricLabel = entry?.metric === 'bye' ? 'bye' : 'playoff';
+  const pct = n => `${n < 10 ? n.toFixed(1) : Math.round(n)}%`;
+  return (
+    <div className="bg-[var(--surface)] border border-[var(--border)] rounded-xl px-4 py-3 shadow-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="font-display text-lg font-extrabold">Who to Root For <span className="text-sm font-semibold text-[var(--muted)]">· Week {week}</span></span>
+        <TeamPicker afcManagers={afcManagers} nfcManagers={nfcManagers} value={team} onChange={onPickTeam} prefix={null} />
+      </div>
+      <p className="mt-1 text-[11px] text-[var(--muted)]">Games you're not in, ranked by how much the result moves your {metricLabel} odds. Based on completed weeks only, so it doesn't move during live games.</p>
+      {!team ? (
+        <p className="mt-2 text-sm text-[var(--text2)]">Pick your team to see who to cheer for.</p>
+      ) : !entry ? (
+        <p className="mt-2 text-sm text-[var(--text2)]">No games left to root on.</p>
+      ) : picks.length === 0 ? (
+        <p className="mt-2 text-sm text-[var(--text2)]">No other game moves your {metricLabel} odds by a point or more. It's down to your own games.</p>
+      ) : (
+        <ul className="mt-2 divide-y divide-[var(--border)]/60">
+          {picks.map(p => (
+            <li key={p.key} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2 text-sm">
+              <span className="min-w-0">
+                <span className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[var(--muted)] text-xs">Root for</span>
+                  <TeamName manager={p.winner} conf={confOf(p.winner)} className="font-semibold" />
+                  <span className="text-[var(--muted)] text-xs">over</span>
+                  <TeamName manager={p.loser} conf={confOf(p.loser)} showLogo={false} className="text-xs text-[var(--text2)]" />
+                </span>
+                <span className="mt-0.5 block text-[11px] text-[var(--muted)]">{p.kind === 'cross' ? 'Cross-conference game' : `${confOf(p.winner)} game`}</span>
               </span>
-              <span className="text-xs font-extrabold text-[var(--pos)]">{t.bye ? 'Clinches a bye' : 'Clinches a playoff spot'}</span>
+              <span className="text-right tabular-nums leading-tight">
+                <span className="block text-xs font-extrabold text-[var(--pos)]">+{p.swing.toFixed(0)}% odds</span>
+                <span className="block text-[11px] text-[var(--muted)]">{pct(p.ifLose)} → {pct(p.ifWin)}</span>
+              </span>
             </li>
           ))}
         </ul>
@@ -1575,6 +1684,15 @@ export default function App() {
     ];
   }, [hasStandingsData, latestCompletedWeek, afcStandings, nfcStandings, afcSeason, nfcSeason, schedule]);
 
+  // Playoffs page "Who to Root For": one seeded simulation, only run while that tab is open.
+  const rootingGuide = useMemo(() => {
+    if (activeTab !== 'playoffs' || !hasStandingsData || latestCompletedWeek >= SEASON_WEEKS) return null;
+    return simulateRootingGuide(
+      afcManagers, nfcManagers, afcStandings, nfcStandings, allStats, allStats,
+      afcSeason.scheduleByWeek, nfcSeason.scheduleByWeek, schedule, latestCompletedWeek, SEASON_WEEKS
+    );
+  }, [activeTab, hasStandingsData, latestCompletedWeek, afcManagers, nfcManagers, afcStandings, nfcStandings, allStats, afcSeason, nfcSeason, schedule]);
+
   // Record and conference rank per team, for the My Week scoreboards.
   const standingByManager = useMemo(
     () => (hasStandingsData ? new Map([...afcStandings, ...nfcStandings].map(row => [row.manager, row])) : null),
@@ -2158,10 +2276,22 @@ export default function App() {
                   <PlayoffRace rows={nfcStandings} conf="NFC" />
                   <PlayoffRace rows={afcStandings} conf="AFC" />
                 </div>
+                {latestCompletedWeek < SEASON_WEEKS && (
+                  <div className="grid gap-4 lg:grid-cols-2">
+                    <BubbleWatch rows={nfcStandings} conf="NFC" />
+                    <BubbleWatch rows={afcStandings} conf="AFC" />
+                  </div>
+                )}
                 <div className="grid gap-4 lg:grid-cols-2">
                   <WildcardRace rows={nfcStandings} conf="NFC" latestCompletedWeek={latestCompletedWeek} />
                   <WildcardRace rows={afcStandings} conf="AFC" latestCompletedWeek={latestCompletedWeek} />
                 </div>
+                {rootingGuide && (
+                  <WhoToRootFor
+                    guide={rootingGuide} week={latestCompletedWeek + 1} team={resolvedMyTeamManager} onPickTeam={chooseMyTeam}
+                    afcManagers={afcManagers} nfcManagers={nfcManagers}
+                  />
+                )}
                 <PlayoffsTab
                   afcStandings={afcStandings} nfcStandings={nfcStandings}
                   afcPostseason={afcPostseason} nfcPostseason={nfcPostseason}

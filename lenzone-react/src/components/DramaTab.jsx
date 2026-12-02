@@ -1,18 +1,17 @@
-import React, { useMemo, useState } from 'react';
-import { buildDramaBoard } from '../lib/dramaMeter';
+import React, { useState } from 'react';
 import TeamMiniLogo from './TeamMiniLogo';
 
 // Drama Meter: real-life player drama (suspensions, fights, holdouts, feuds...) rolled up to each
-// fantasy team. Scored from live ESPN/Sleeper feeds; every point links to the headline behind it.
-export default function DramaTab({ boardInput }) {
-  const board = useMemo(() => buildDramaBoard(boardInput), [boardInput]);
+// fantasy team. Scored from live ESPN/Sleeper feeds plus a sourced history file; every point links
+// to the headline behind it. `board` comes from buildDramaBoard (lib/dramaMeter.js).
+export default function DramaTab({ board }) {
   const [open, setOpen] = useState(null);
   const max = Math.max(1, ...board.map(r => r.score));
   const quiet = board.every(r => r.score === 0);
 
   return (
-    <div className="mx-auto max-w-2xl p-3">
-      <h2 className="text-lg font-black text-[var(--text)]">🔥 Drama Meter</h2>
+    <div className="mx-auto max-w-3xl rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm">
+      <h2 className="text-lg font-black text-[var(--text)]">Drama Meter</h2>
       <p className="mb-3 text-xs text-[var(--text2)]">
         Real-life drama from each team's players: current ESPN headlines and notes, plus a sourced history file for older incidents, including legal matters. Every point links to its source.
       </p>
@@ -23,7 +22,7 @@ export default function DramaTab({ boardInput }) {
       )}
       <ul className="space-y-1">
         {board.map(r => (
-          <li key={r.manager} className="rounded-md border border-[var(--border)]/60 bg-[var(--surface)]">
+          <li key={`${r.conf}:${r.manager}`} className="rounded-md border border-[var(--border)]/60 bg-[var(--surface)]">
             <button type="button" disabled={!r.players.length} onClick={() => setOpen(open === r.manager ? null : r.manager)}
               className="flex w-full items-center gap-2 p-2 text-left">
               <TeamMiniLogo manager={r.manager} />

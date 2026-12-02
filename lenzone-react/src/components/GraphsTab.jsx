@@ -1,12 +1,14 @@
 import React, { useState, lazy, Suspense } from 'react';
 import { LuckOfTheWeek, BoomOrBust, LuckMeter, SeasonHeatMap, FleeceMeter, SitStartMeter, PlayerBoomBustMeter, SeasonBoomOrBustMeter, WaiverWireMeter, DraftValueMeter } from './FunVisuals';
 import { SkeletonRows } from './shared';
+import DramaTab from './DramaTab';
 
 const StandingsTrendChart = lazy(() => import('./StandingsTrendChart'));
 
-// Five chips, no sub-tabs: each chip shows all of its graphs stacked on one page.
+// Six chips, no sub-tabs: each chip shows all of its graphs stacked on one page.
 const GROUPS = [
   { key: 'luck', label: 'Luck', aliases: [] },
+  { key: 'drama', label: 'Drama', aliases: [] },
   { key: 'lineups', label: 'Lineups', aliases: ['sitstart', 'boombust'] },
   { key: 'moves', label: 'Roster Moves', aliases: ['fleece', 'waiver', 'draft'] },
   { key: 'trends', label: 'Trends', aliases: ['heat'] },
@@ -21,7 +23,7 @@ function groupFromHash() {
 }
 
 export default function GraphsTab({
-  luck, heat, completedWeeks, fleece, sitStart, boomBust, seasonBoom, waiver, draft, playersLoading,
+  luck, drama, heat, completedWeeks, fleece, sitStart, boomBust, seasonBoom, waiver, draft, playersLoading,
   standingsHistory, weeklyPfPaHistory, afcManagers, nfcManagers, hexColorMap, latestCompletedWeek,
   selectedWeek, onSelectWeek, seasonWeeks, currentWeek, isWeekFinal, weekRows, logoMap, pregameScores
 }) {
@@ -46,6 +48,7 @@ export default function GraphsTab({
       </div>
 
       {group === 'luck' && <LuckMeter luck={luck} />}
+      {group === 'drama' && <DramaTab board={drama} />}
       {group === 'lineups' && (
         <div className="space-y-6">
           {loading || <SitStartMeter rows={sitStart} />}

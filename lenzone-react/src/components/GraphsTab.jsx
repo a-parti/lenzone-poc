@@ -1,24 +1,18 @@
 import React, { useState, useEffect, lazy, Suspense } from 'react';
 import ScrollCue from './ScrollCue';
-import { LuckOfTheWeek, BoomOrBust, LuckMeter, SeasonHeatMap, FleeceMeter, SitStartMeter, PlayerBoomBustMeter, SeasonBoomOrBustMeter, WaiverWireMeter, DraftValueMeter } from './FunVisuals';
+import { LuckOfTheWeek, BoomOrBust, LuckMeter, FleeceMeter, SeasonBoomOrBustMeter, WaiverWireMeter } from './FunVisuals';
 import { SkeletonRows } from './shared';
-import DramaTab from './DramaTab';
 import { Segmented, JumpBar } from './ui';
-import StandingsBarChart from './StandingsBarChart';
 
 const StandingsTrendChart = lazy(() => import('./StandingsTrendChart'));
 
-// Eight chips, no sub-tabs: each chip shows its graph(s) on one page. The old Weekly chip's charts
+// Four chips, no sub-tabs: each chip shows its graph(s) on one page. The old Weekly chip's charts
 // now sit on the Scoreboard under "Week highlights".
 const GROUPS = [
-  { key: 'points', label: 'League Points', aliases: ['standings', 'chart'] },
-  { key: 'luckform', label: 'Luck & Form', aliases: ['luck', 'heat', 'boombust'] },
-  { key: 'lineups', label: 'Lineups', aliases: ['sitstart'] },
+  { key: 'luckform', label: 'Luck & Form', aliases: ['luck', 'heat', 'boombust', 'standings', 'chart', 'lineups', 'sitstart'] },
   { key: 'trades', label: 'Trades', aliases: ['moves', 'fleece'] },
   { key: 'waivers', label: 'Waivers', aliases: ['waiver'] },
-  { key: 'draft', label: 'Draft', aliases: [] },
-  { key: 'trends', label: 'Season Trends', aliases: [] },
-  { key: 'drama', label: 'Drama', aliases: [] }
+  { key: 'trends', label: 'Season Trends', aliases: [] }
 ];
 
 function viewFromHash() {
@@ -27,35 +21,7 @@ function viewFromHash() {
 }
 function groupFromHash() {
   const view = viewFromHash();
-  return GROUPS.find(g => g.key === view || g.aliases.includes(view))?.key || 'points';
-}
-
-// The League Points chart: both conferences stacked (one at a time below lg), or the whole league.
-// Its scope toggle (and, on narrower screens, the AFC | NFC pick) sit in the chart card's header.
-function PointsChart({ afcStandings, nfcStandings, logoMap, scope, onScopeChange, confPick, onConfPick }) {
-  const scopeToggle = (
-    <Segmented ariaLabel="Standings view" size="sm" value={scope} onChange={onScopeChange}
-      options={[{ value: 'conference', label: 'By conference' }, { value: 'league', label: 'Whole league' }]} />
-  );
-  if (scope === 'league') {
-    return <StandingsBarChart afcStandings={afcStandings} nfcStandings={nfcStandings} logoMap={logoMap} mode="combined" headerExtra={scopeToggle} />;
-  }
-  const confToggle = (
-    <div className="lg:hidden">
-      <Segmented ariaLabel="Conference" size="sm" value={confPick} onChange={onConfPick}
-        options={[{ value: 'AFC', label: 'AFC' }, { value: 'NFC', label: 'NFC' }]} />
-    </div>
-  );
-  return (
-    <div className="space-y-6">
-      {['AFC', 'NFC'].map(conf => (
-        <div key={conf} className={conf === confPick ? '' : 'hidden lg:block'}>
-          <StandingsBarChart afcStandings={afcStandings} nfcStandings={nfcStandings} confFilter={conf} logoMap={logoMap} mode="segregated"
-            headerExtra={<>{confToggle}{scopeToggle}</>} />
-        </div>
-      ))}
-    </div>
-  );
+  return GROUPS.find(g => g.key === view || g.aliases.includes(view))?.key || 'luckform';
 }
 
 // "Week highlights" for the Scoreboard: Luck of the Week and Boom or Bust for the shown week,
@@ -80,13 +46,13 @@ export function WeekHighlights({ week, isWeekFinal, rows, logoMap, pregameScores
 
 export default function GraphsTab({
   afcStandings, nfcStandings, scope, onScopeChange, confPick, onConfPick,
-  luck, drama, heat, completedWeeks, fleece, sitStart, boomBust, seasonBoom, waiver, draft, playersLoading,
+  luck, heat, completedWeeks, fleece, sitStart, boomBust, seasonBoom, waiver, draft, playersLoading,
   standingsHistory, weeklyPfPaHistory, afcManagers, nfcManagers, hexColorMap, latestCompletedWeek, logoMap
 }) {
   // One scrolling page: every group is a section with a sticky jump bar above. Sections start
-  // collapsed (League Points open) and only render their charts once opened.
+  // collapsed (Luck & Form open) and only render their charts once opened.
   const initial = groupFromHash();
-  const [open, setOpen] = useState(() => new Set(['points', initial]));
+  const [open, setOpen] = useState(() => new Set(GROUPS.map(g => g.key)));
   const openGroup = (key) => setOpen(s => (s.has(key) ? s : new Set(s).add(key)));
   const toggle = (key) => setOpen(s => { const n = new Set(s); if (n.has(key)) n.delete(key); else n.add(key); return n; });
   const loading = playersLoading ? <SkeletonRows rows={5} /> : null;
@@ -94,28 +60,18 @@ export default function GraphsTab({
   useEffect(() => {
     const view = viewFromHash();
     if (view === 'weekly' || view === 'week') { window.location.hash = '#matchups'; return; }
-    if (view && initial !== 'points') requestAnimationFrame(() => document.getElementById(`st-${initial}`)?.scrollIntoView({ block: 'start' }));
+    if (view && initial !== 'luckform') requestAnimationFrame(() => document.getElementById(`st-${initial}`)?.scrollIntoView({ block: 'start' }));
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const body = {
-    points: () => <PointsChart afcStandings={afcStandings} nfcStandings={nfcStandings} logoMap={logoMap}
-      scope={scope} onScopeChange={onScopeChange} confPick={confPick} onConfPick={onConfPick} />,
     luckform: () => (
       <div className="space-y-6">
         <LuckMeter luck={luck} />
-        <SeasonHeatMap heat={heat} weeks={completedWeeks} />
-        <PlayerBoomBustMeter rows={boomBust} />
-      </div>
-    ),
-    lineups: () => (
-      <div className="space-y-6">
-        {loading || <SitStartMeter rows={sitStart} />}
         <SeasonBoomOrBustMeter rows={seasonBoom} />
       </div>
     ),
     trades: () => loading || <FleeceMeter data={fleece} />,
     waivers: () => loading || <WaiverWireMeter rows={waiver} />,
-    draft: () => loading || <DraftValueMeter data={draft} />,
     trends: () => (
       <Suspense fallback={<SkeletonRows rows={5} />}>
         <StandingsTrendChart
@@ -124,8 +80,7 @@ export default function GraphsTab({
           hexColorMap={hexColorMap} latestCompletedWeek={latestCompletedWeek}
         />
       </Suspense>
-    ),
-    drama: () => <DramaTab board={drama} />
+    )
   };
 
   return (

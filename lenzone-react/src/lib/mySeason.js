@@ -363,7 +363,9 @@ export function buildSeasonReport({
       // Fantasy points and starts by position, so "Compare with" can line up position totals.
       byPos: Object.fromEntries(['QB', 'RB', 'WR', 'TE', 'K', 'DEF'].map(pos => {
         const rs = list.filter(r => r.pos === pos);
-        return [pos, { points: rs.reduce((s, r) => s + r.points, 0), starts: rs.reduce((s, r) => s + r.gs, 0) }];
+        return [pos, { points: rs.reduce((s, r) => s + r.points, 0), starts: rs.reduce((s, r) => s + r.gs, 0),
+          // Raw stat totals (s_<key>) so the starter grid can line up each column for a comparison.
+          ...Object.fromEntries(SUM_KEYS.map(k => [`s_${k}`, sumOf(rs, k)])) }];
       })),
       offense: {
         totalYards: passYd + rushYd, passYd, rushYd, recYd,
@@ -462,7 +464,7 @@ export function buildSeasonReport({
     ['league', 'AFC', 'NFC'].forEach(k => {
       const pool = k === 'league' ? everyoneStats : everyoneStats.filter(x => x.c === k);
       categories.forEach(c => { avg[k][`cat.${c.id}`] = meanBy(pool, x => x.stats.breakdown.cats[c.id]?.points); });
-      ['QB', 'RB', 'WR', 'TE', 'K', 'DEF'].forEach(pos => ['points', 'starts'].forEach(f => { avg[k][`pos.${pos}.${f}`] = meanBy(pool, x => x.stats.byPos?.[pos]?.[f]); }));
+      ['QB', 'RB', 'WR', 'TE', 'K', 'DEF'].forEach(pos => ['points', 'starts', ...SUM_KEYS.map(k => `s_${k}`)].forEach(f => { avg[k][`pos.${pos}.${f}`] = meanBy(pool, x => x.stats.byPos?.[pos]?.[f]); }));
     });
     statCompare = {
       sheets: Object.fromEntries(everyoneStats.map(x => [x.m, x.stats])), avg,

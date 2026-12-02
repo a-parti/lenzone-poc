@@ -426,6 +426,7 @@ function RankChart({ title, hint, ranks, teams, zones, onPick, action, cmpRanks,
             <circle cx={x(i)} cy={y(r)} r="11" fill="transparent" />
             {cr(i) != null && <circle cx={x(i)} cy={y(cr(i))} r="3.5" fill={CMP} stroke="var(--surface)" strokeWidth="1.5" />}
             <circle cx={x(i)} cy={y(r)} r="4" fill="var(--surface)" stroke="var(--accent)" strokeWidth="2" />
+            <line x1={x(i)} x2={x(i)} y1={H - PAD.b} y2={H - PAD.b + 5} stroke="var(--border2)" strokeWidth="1" />
             <text x={x(i)} y={H - 8} textAnchor="middle" fontSize={CHART_FS} fill="var(--muted)">{i + 1}</text>
           </g>
         ))}
@@ -689,6 +690,13 @@ function EfficiencyChart({ weeks, onPick, misses = [], perfectWeeks = 0, avgLeft
 // run edge to edge; sibling blocks are then separated by a thin divider.
 function Collapsible({ id, title, summary, flush = false, children }) {
   const [open, setOpen] = useState(false);
+  // The jump bar opens the section it scrolls to.
+  useEffect(() => {
+    if (!id) return undefined;
+    const onOpen = (e) => { if (e.detail === id) setOpen(true); };
+    window.addEventListener('ms-open', onOpen);
+    return () => window.removeEventListener('ms-open', onOpen);
+  }, [id]);
   return (
     <section id={id} className={`scroll-mt-16 ${FRAME}`}>
       <button type="button" aria-expanded={open} onClick={() => setOpen(o => !o)} className="flex min-h-12 w-full items-center justify-between gap-3 px-3 py-2 text-left sm:px-4">
@@ -705,7 +713,7 @@ function Collapsible({ id, title, summary, flush = false, children }) {
 
 // Slim sticky row of chips that scroll to each section. Scrolls sideways on a phone, with a fade
 // on the edge that has more.
-const JUMPS = [['overview', 'Overview'], ['graphs', 'Graphs'], ['players', 'Players'], ['stats', 'Stats'], ['draft', 'Draft'], ['moves', 'Moves'], ['h2h', 'Head to head']];
+const JUMPS = [['overview', 'Overview'], ['graphs', 'Graphs'], ['players', 'Players'], ['draft', 'Draft'], ['moves', 'Moves']];
 
 function Section({ id, title, hint, children }) {
   return (
@@ -741,8 +749,8 @@ function PlayerList({ title, hint, rows, empty, getValue = p => p.points, fmt = 
                   </span>
                   <span className="shrink-0 font-bold tabular-nums text-[var(--text)]">{fmt(v)} <span className="text-[11px] font-semibold text-[var(--muted)]">{v === 1 ? unit.replace(/s$/, '') : unit}</span></span>
                 </div>
-                <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-[var(--surface2)]">
-                  <div className="h-full rounded-full" style={{ width: `${(Math.abs(v) / max) * 100}%`, background: toneOf ? toneOf(p) : tone }} />
+                <div className="mt-1 h-3 overflow-hidden rounded-full bg-[var(--surface2)]">
+                  <div className="h-full rounded-full" style={{ width: `${Math.max(1.5, (Math.abs(v) / max) * 100)}%`, background: barColor(p.pos, v) }} />
                 </div>
                 {(sub || (gamesOf && gamesOf(p).length > 0)) && (
                   <div className="mt-0.5 flex items-center justify-between gap-2">
@@ -957,11 +965,17 @@ function StarterStatGrid({ grid, weights, cmp }) {
     const pts = positions.map(p => cmp.statOf(`pos.${p}.points`)), sts = positions.map(p => cmp.statOf(`pos.${p}.starts`));
     if (![...pts, ...sts].every(Number.isFinite)) return null;
     const tp = pts.reduce((a, b) => a + b, 0), ts = sts.reduce((a, b) => a + b, 0);
+    const statCell = (key) => {
+      const vals = positions.map(p => cmp.statOf(`pos.${p}.s_${key}`));
+      if (!vals.every(Number.isFinite)) return '';
+      const t = vals.reduce((a, b) => a + b, 0);
+      return cmp.isAvg ? n1(t) : n0(t);
+    };
     return (
       <tr key={key} className="border-t border-[var(--border)]/50 text-[11px] font-bold" style={{ color: CMP }}>
         <td className="uppercase tracking-wider" title={`${cmp.name} ${label}`}>{cmp.short} {label}</td>
         {buildGridColumns(weights || {}).map(c => (
-          <td key={c.key} className="text-right tabular-nums">{c.key === 'gs' ? (cmp.isAvg ? ts.toFixed(1) : ts) : c.key === 'points' ? n1(tp) : c.avg ? (ts > 0 ? n1(tp / ts) : '—') : ''}</td>
+          <td key={c.key} className="text-right tabular-nums">{c.key === 'gs' ? (cmp.isAvg ? ts.toFixed(1) : ts) : c.key === 'points' ? n1(tp) : c.avg ? (ts > 0 ? n1(tp / ts) : '—') : statCell(c.key)}</td>
         ))}
       </tr>
     );
@@ -1689,39 +1703,9 @@ function ComparePicker({ value, onChange, afcManagers, nfcManagers, team, conf, 
   );
 }
 
-// Your games against the picked manager this season, with the score and who won each.
-function HeadToHeadCard({ games, name, onPick, span = '' }) {
-  const rec = { w: games.filter(g => g.margin > 0).length, l: games.filter(g => g.margin < 0).length, t: games.filter(g => g.margin === 0).length };
-  const tone = rec.w > rec.l ? 'text-[var(--pos)]' : rec.w < rec.l ? 'text-[var(--neg)]' : 'text-[var(--text)]';
-  return (
-    <div className={`${FRAME} ${span}`}>
-      <CardHeader title={`You vs. ${name}`} meta="this season">
-        {games.length > 0 && <span className={`font-display text-xl font-black tabular-nums ${tone}`}>{fmtRecord(rec)}</span>}
-      </CardHeader>
-      {games.length === 0 ? (
-        <p className={`${BODY} text-xs text-[var(--text2)]`}>You haven't played them yet.</p>
-      ) : (
-        <ul className="divide-y divide-[var(--border)] px-3 text-xs sm:px-4">
-          {games.map(g => {
-            const res = g.margin > 0 ? 'W' : g.margin < 0 ? 'L' : 'T';
-            return (
-              <li key={`${g.week}-${g.kind}`}>
-                <button type="button" onClick={() => onPick(g.week)} className="flex min-h-10 w-full items-center justify-between gap-3 text-left hover:underline">
-                  <span className="text-[var(--text2)]">Week {g.week} · {g.kind}</span>
-                  <span className="shrink-0 tabular-nums"><span className="font-bold text-[var(--text)]">{g.mine.toFixed(2)}</span> <span className="text-[var(--muted)]">to</span> <span className="font-bold" style={{ color: CMP }}>{g.theirs.toFixed(2)}</span> <span className={`ml-1 font-extrabold ${RESULT_STYLE[res]}`}>{res}</span></span>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </div>
-  );
-}
-
 export default function MySeasonTab({
   team, onPickTeam, afcManagers, nfcManagers, latestCompletedWeek, seasonWeeks,
-  afcSeason, nfcSeason, schedule, standings, luck, boomBust, seasonBoom, sitStart, waiver, fleece, prizes, benchByWeek, drama,
+  afcSeason, nfcSeason, schedule, standings, luck, boomBust, seasonBoom, sitStart, waiver, fleece, prizes, benchByWeek,
   standingsHistory, playersDB, draft, afcTransactions, nfcTransactions, afcRosterIdMap, nfcRosterIdMap,
   afcData, nfcData, projectionsByWeek, nflByTeamWeek, weekStats, statsLoaded, draftSlots = null
 }) {
@@ -1731,11 +1715,11 @@ export default function MySeasonTab({
   const conf = afcManagers.includes(team) ? 'AFC' : nfcManagers.includes(team) ? 'NFC' : null;
   const report = useMemo(() => (conf ? buildSeasonReport({
     manager: team, conf, afcSeason, nfcSeason, schedule, afcManagers, nfcManagers, latestCompletedWeek,
-    standings, luck, boomBust, seasonBoom, sitStart, waiver, fleece, prizes, benchByWeek, drama, standingsHistory, playersDB, draft,
+    standings, luck, boomBust, seasonBoom, sitStart, waiver, fleece, prizes, benchByWeek, standingsHistory, playersDB, draft,
     transactions: conf === 'AFC' ? afcTransactions : nfcTransactions,
     rosterIdMap: conf === 'AFC' ? afcRosterIdMap : nfcRosterIdMap, seasonWeeks,
     afcData, nfcData, projectionsByWeek, nflByTeamWeek, weekStats
-  }) : null), [weekStats, team, conf, afcSeason, nfcSeason, schedule, afcManagers, nfcManagers, latestCompletedWeek, standings, luck, boomBust, seasonBoom, sitStart, waiver, fleece, prizes, benchByWeek, drama, standingsHistory, playersDB, draft, afcTransactions, nfcTransactions, afcRosterIdMap, nfcRosterIdMap, seasonWeeks, afcData, nfcData, projectionsByWeek, nflByTeamWeek]);
+  }) : null), [weekStats, team, conf, afcSeason, nfcSeason, schedule, afcManagers, nfcManagers, latestCompletedWeek, standings, luck, boomBust, seasonBoom, sitStart, waiver, fleece, prizes, benchByWeek, standingsHistory, playersDB, draft, afcTransactions, nfcTransactions, afcRosterIdMap, nfcRosterIdMap, seasonWeeks, afcData, nfcData, projectionsByWeek, nflByTeamWeek]);
 
   // Compare with: remembered per device; ignored (and cleared) if it's your own team or no longer a manager.
   const [compareRaw, setCompareRaw] = useState(readCompare);
@@ -1760,7 +1744,7 @@ export default function MySeasonTab({
     target, conf, report,
     base: {
       afcSeason, nfcSeason, schedule, afcManagers, nfcManagers, latestCompletedWeek, standings, luck, boomBust, seasonBoom, sitStart,
-      standingsHistory, playersDB, seasonWeeks, afcData, nfcData, projectionsByWeek, nflByTeamWeek, draft, fleece, waiver, drama
+      standingsHistory, playersDB, seasonWeeks, afcData, nfcData, projectionsByWeek, nflByTeamWeek, draft, fleece, waiver
     }
   }) : null), [report, target]); // eslint-disable-line react-hooks/exhaustive-deps
   const cmpName = !cmpData ? null : cmpData.kind === 'manager' ? `${displayName(target, cmpData.conf)}${compareRaw === COMPARE_TWIN ? ' (draft twin)' : ''}` : cmpData.kind === 'league' ? 'League average' : `${conf} average`;
@@ -1814,11 +1798,6 @@ export default function MySeasonTab({
   const playersTradedIn = report.tradeList.reduce((s, tr) => s + (tr.sides.find(x => x.manager === team)?.got?.length || 0), 0);
   const playersTradedOut = report.tradeList.reduce((s, tr) => s + tr.sides.filter(x => x.manager !== team).reduce((n, o) => n + (o.got?.length || 0), 0), 0);
 
-  // Graph cards after the full-width weekly chart sit two to a row on desktop; if the efficiency chart
-  // would land alone in a row, it takes the full width and lays its numbers beside the bars.
-  const graphsBefore = (report.ranks || report.overallRanks ? 1 : 0) + 1 + (projWeeks.length > 0 ? 1 : 0) + 1;
-  const effWide = graphsBefore % 2 === 0;
-
   // One-line summaries for the collapsed sections.
   const dm = report.draftSummary;
   const draftSummary = dm ? `${ordinal(dm.rank)} of ${dm.teams} drafts · ${signed(dm.net, 0)} pts vs. what those slots usually return` : `${report.myPicks.length} picks`;
@@ -1826,12 +1805,9 @@ export default function MySeasonTab({
   const tradesSummary = tr ? `${tr.trades} trade${tr.trades === 1 ? '' : 's'} · ${tr.won}-${tr.lost} · ${signed(tr.net, 0)} pts over replacement${tr.early ? ` · ${tr.early} too early to grade` : ''}` : `${report.tradeList.length} trade${report.tradeList.length === 1 ? '' : 's'}`;
   const wv = report.waiver;
   const waiverSummary = wv ? `${wv.pickups} pickup${wv.pickups === 1 ? '' : 's'} · ${signed(wv.net, 0)} pts over replacement${wv.best ? ` · best: ${wv.best.name} (${signed(wv.best.value, 0)})` : ''}` : 'Every add and drop';
-  const dr = report.drama;
-  const dramaSummary = dr ? `Drama score ${dr.score} · top: ${dr.top.player} (+${dr.top.points})` : '';
   const bd = report.teamStats?.breakdown;
   const topCat = bd ? report.scoringCategories.map(c => ({ label: c.label, points: bd.cats[c.id]?.points || 0 })).sort((a, c) => c.points - a.points)[0] : null;
   const explorerSummary = bd ? `${bd.actual.toFixed(1)} fantasy pts from starters${topCat ? ` · biggest: ${topCat.label} (${signed(topCat.points, 1)})` : ''}` : '';
-  const h2hSummary = `${report.headToHead.length} opponents`;
   // The target's side of each collapsed summary: " · <name> ..." in the compare color (an average shows 1-decimal means).
   const withThem = (base, text) => (cmp && text ? <>{base} · <span className="font-bold" style={{ color: CMP }}>{cmp.label} {text}</span></> : base);
   const pl = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -1839,7 +1815,6 @@ export default function MySeasonTab({
   const themDraft = cd && Number.isFinite(cd.net) ? `${cd.rank ? `${ordinal(cd.rank)} of ${cd.teams} · ` : ''}${signed(cd.net, 0)} pts` : null;
   const themTrades = ct && Number.isFinite(ct.net) ? (cmp.isAvg ? `${ct.trades.toFixed(1)} trades · ${signed(ct.net, 0)} pts` : `${pl(ct.trades, 'trade')} · ${ct.won}-${ct.lost} · ${signed(ct.net, 0)} pts`) : null;
   const themWaiver = cw && Number.isFinite(cw.net) ? `${cmp.isAvg ? cw.pickups.toFixed(1) : cw.pickups} pickup${!cmp.isAvg && cw.pickups === 1 ? '' : 's'} · ${signed(cw.net, 0)} pts` : cmp && !cmp.isAvg && report.waiver ? '0 pickups' : null;
-  const themDrama = cmp && Number.isFinite(cmp.dramaScore) ? `score ${Math.round(cmp.dramaScore)}` : null;
   const posSum = (get) => ['QB', 'RB', 'WR', 'TE', 'K', 'DEF'].reduce((s, p) => s + get(p), 0);
   const themFantasy = cmp && report.statCompare && report.teamStats?.byPos && ['QB', 'RB', 'WR', 'TE', 'K', 'DEF'].every(p => Number.isFinite(cmp.statOf(`pos.${p}.points`)))
     ? `${posSum(p => cmp.statOf(`pos.${p}.points`)).toFixed(1)} fantasy pts` : null;
@@ -1881,7 +1856,6 @@ export default function MySeasonTab({
   const tiles = [
     row && { key: 'pf', label: <>Points For (<Abbr term="PF" />)</>, value: row.pf.toFixed(1), caption: `${ordinal(report.pfRank)} of ${report.leagueSize} · ${(weeks.length ? row.pf / weeks.length : 0).toFixed(1)} a week`,
       compare: numCmp({ mine: row.pf, theirs: cmp?.pf }) },
-    report.allPlay && { label: 'All-play record', compare: recCmp(report.allPlay, cmp?.allPlay), value: fmtRecord(report.allPlay), caption: `Your score against all ${report.leagueSize - 1} other teams, every week. Your record minus schedule luck.` },
     report.mean != null && report.spread != null && { label: 'Typical range', compare: numCmp({ mine: report.mean, theirs: cmp?.mean, note: 'average week' }), value: `${Math.round(report.mean - report.spread)}–${Math.round(report.mean + report.spread)}`, caption: `Most weeks land here. You average ${report.mean.toFixed(1)}, give or take ${report.spread.toFixed(0)}. Narrower is steadier.` },
     report.winStreak > 0 && { label: 'Longest win streak', compare: numCmp({ mine: report.winStreak, theirs: cmp?.winStreak, dec: 0 }), value: report.winStreak, caption: `Games in a row, both weekly games counted.${report.lossStreak > 1 ? ` Longest losing streak: ${report.lossStreak}.` : ''}` },
     { label: 'Close games', compare: recCmp(report.closeRecord, cmp?.closeRecord), value: fmtRecord(report.closeRecord), caption: `Decided by under ${report.closeMargin} points.`,
@@ -1894,32 +1868,7 @@ export default function MySeasonTab({
             </li>
           ))}
         </ul>
-      ) : null },
-    { label: 'Roster moves', compare: numCmp({ mine: row?.moves ?? report.moves, theirs: cmp?.moves, dec: cmp?.isAvg ? 1 : 0, neutral: true }), value: row?.moves ?? report.moves,
-      caption: `${report.movesRank ? `${ordinal(report.movesRank.overall)} most in the league, ${ordinal(report.movesRank.conf)} in the ${conf} (average ${report.movesRank.avg.toFixed(1)}, most ${report.movesRank.most}). ` : ''}${report.moves} waiver / free-agent · ${report.tradeList.length} trade${report.tradeList.length === 1 ? '' : 's'} (${playersTradedIn} in, ${playersTradedOut} out)${report.faabTotal ? ` · $${report.faabTotal} FAAB bid` : ''}. Counted like the standings.`,
-      detail: report.faabByWeek.length ? (
-        <div className="space-y-2.5">
-          <div className={KICKER}>FAAB by week</div>
-          {report.faabByWeek.map(w => {
-            const maxSpent = Math.max(1, ...report.faabByWeek.map(x => x.spent));
-            return (
-              <div key={w.week}>
-                <div className="flex justify-between gap-2"><span className="font-semibold text-[var(--text)]">Week {w.week}</span><span className="font-bold tabular-nums text-[var(--text)]">${w.spent}</span></div>
-                <div className="mt-0.5 h-1.5 overflow-hidden rounded-full bg-[var(--surface2)]"><div className="h-full rounded-full bg-[var(--accent)]" style={{ width: `${(w.spent / maxSpent) * 100}%` }} /></div>
-                <ul className="mt-1 space-y-0.5">
-                  {w.adds.map(p => (
-                    <li key={p.id} className="flex justify-between gap-2 text-[11px]">
-                      <span><PlayerNameButton playerId={p.id} name={p.name} position={p.pos} className="font-semibold text-[var(--text)]" /> <span className="text-[var(--muted)]">{posTeam(p)}</span></span>
-                      <span className="font-bold tabular-nums">{p.bid > 0 ? `$${p.bid}` : 'free'}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            );
-          })}
-        </div>
-      ) : null },
-    report.bestGame && { label: 'Best player game', compare: numCmp({ mine: report.bestGame.best.points, theirs: cmp?.bestGame?.points, dec: 2, note: cmp?.bestGame ? `${cmp.bestGame.name}, Wk ${cmp.bestGame.week}` : undefined }), value: report.bestGame.best.points.toFixed(2), caption: <><PlayerNameButton playerId={report.bestGame.id} name={report.bestGame.name} position={report.bestGame.pos} className="font-semibold" /> ({posTeam(report.bestGame)}), Week {report.bestGame.best.week}, started for you.</> }
+      ) : null }
   ].filter(Boolean);
 
   return (
@@ -1952,7 +1901,7 @@ export default function MySeasonTab({
           twinName={twin ? who(twin, conf === 'AFC' ? 'NFC' : 'AFC') : null} />
       </section>
 
-      {weeks.length > 0 && <JumpBar prefix="ms-" items={report.myPicks.length > 0 ? JUMPS : JUMPS.filter(([id]) => id !== 'draft')} />}
+      {weeks.length > 0 && <JumpBar prefix="ms-" onJump={(id) => window.dispatchEvent(new CustomEvent('ms-open', { detail: `ms-${id}` }))} items={report.myPicks.length > 0 ? JUMPS : JUMPS.filter(([id]) => id !== 'draft')} />}
 
       {weeks.length === 0 ? (
         <p className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-6 text-center text-sm text-[var(--muted)]">No completed weeks yet. Check back after Week 1.</p>
@@ -1963,40 +1912,8 @@ export default function MySeasonTab({
             <WeekByWeek report={report} conf={conf} latestCompletedWeek={latestCompletedWeek} onPick={pickWeek} cmp={cmp} />
           </Section>
 
-          <Section title="Highlights" hint="Tap a card to open that week">
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-              {best && (
-                <button type="button" onClick={() => pickWeek(best.week)} className={`${CARD} text-left transition-colors hover:bg-[var(--surface2)]/60`}>
-                  <div className="flex items-baseline justify-between gap-2">
-                    <div className={KICKER}>Best week</div>
-                    <div className="text-[11px] font-semibold text-[var(--muted)]">Wk {best.week}</div>
-                  </div>
-                  <div className="mt-1 font-display text-2xl font-black tabular-nums leading-none text-[var(--pos)]">{best.score.toFixed(2)}</div>
-                  <div className="mt-1.5 text-xs text-[var(--text2)]">{ordinal(best.leagueRank)} of {best.leagueTeams} that week · league avg {best.leagueAvg.toFixed(1)}</div>
-                  {weekThem(cmpBestWk, best.score, true)}
-                </button>
-              )}
-              {worst && worst !== best && (
-                <button type="button" onClick={() => pickWeek(worst.week)} className={`${CARD} text-left transition-colors hover:bg-[var(--surface2)]/60`}>
-                  <div className="flex items-baseline justify-between gap-2">
-                    <div className={KICKER}>Worst week</div>
-                    <div className="text-[11px] font-semibold text-[var(--muted)]">Wk {worst.week}</div>
-                  </div>
-                  <div className="mt-1 font-display text-2xl font-black tabular-nums leading-none text-[var(--neg)]">{worst.score.toFixed(2)}</div>
-                  <div className="mt-1.5 text-xs text-[var(--text2)]">{ordinal(worst.leagueRank)} of {worst.leagueTeams} that week · league avg {worst.leagueAvg.toFixed(1)}</div>
-                  {weekThem(cmpWorstWk, worst.score, false)}
-                </button>
-              )}
-              <GameCard title="Biggest win" game={bigWin} team={team} conf={conf} tone="text-[var(--pos)]" them={gameThem(cmp?.bigWin, bigWin, false)}>by {bigWin?.margin.toFixed(2)}</GameCard>
-              <GameCard title="Worst loss" game={bigLoss} team={team} conf={conf} tone="text-[var(--neg)]" them={gameThem(cmp?.bigLoss, bigLoss, true)}>by {bigLoss ? Math.abs(bigLoss.margin).toFixed(2) : ''}</GameCard>
-              <GameCard title="Closest win" game={closestWin} team={team} conf={conf} tone="text-[var(--pos)]" them={gameThem(cmp?.closestWin, closestWin, false, false)}>by {closestWin ? closestWin.margin.toFixed(2) : ''}</GameCard>
-              <GameCard title="Closest loss" game={closestLoss} team={team} conf={conf} tone="text-[var(--neg)]" them={gameThem(cmp?.closestLoss, closestLoss, true, false)}>by {closestLoss ? Math.abs(closestLoss.margin).toFixed(2) : ''}</GameCard>
-            </div>
-          </Section>
-
           <Section title="Quick hits">
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-              {cmp?.kind === 'manager' && <HeadToHeadCard span="sm:col-span-2" games={report.games.filter(g => g.opp === target)} name={cmp.name} onPick={pickWeek} />}
               {tiles.map(({ key, ...t }, i) => <Tile key={key || t.label} {...t} span={prizeList.length === 0 && i === tiles.length - 1 && cmp?.kind !== 'manager' ? fillLastRow(tiles.length) : ''} />)}
               {prizeList.length > 0 && (
                 <div className={`${CARD} ${cmp?.kind === 'manager' ? '' : fillLastRow(tiles.length + 1)}`}>
@@ -2010,16 +1927,8 @@ export default function MySeasonTab({
           </Section>
           </div>
 
-          <Section id="ms-graphs" title="Graphs" hint="Hover for numbers, tap a week to open it">
+          <Collapsible id="ms-graphs" title="Graphs" summary="Rank, luck and projections by week. Hover for numbers, tap a week to open it.">
             <div className="grid gap-3 xl:grid-cols-2">
-              <div className="xl:col-span-2">
-                <WeeklyScoresChart weeks={weeks} onPick={pickWeek} cmp={cmp} extra={(
-                  <>
-                    <span className="font-bold tabular-nums text-[var(--text)]">Above league average: {report.aboveAvg} of {weeks.length} weeks{report.aboveBest > 1 ? ` (longest run ${report.aboveBest})` : ''}</span>
-                    {report.boomBust && <span className="font-bold tabular-nums text-[var(--text)]">Top-25% weeks {report.boomBust.boom} · bottom-25% weeks {report.boomBust.bust}</span>}
-                  </>
-                )} />
-              </div>
               {(report.ranks || report.overallRanks) && <RankSwitchCard report={report} conf={conf} confTeams={confTeams} onPick={pickWeek} cmp={cmp} />}
               <WeeklyDivergingChart title={<span title="Expected is what that week's score would earn against every team">Luck each week</span>} getCmp={w => cmp?.weeks[w.week]?.luck ?? NaN} cmpName={cmp?.name} cmpShort={cmp?.short}
                 hint={report.luck ? <><Abbr term="LP" /> earned {report.luck.wins.toFixed(1)} vs. {report.luck.expected.toFixed(1)} expected</> : null}
@@ -2045,50 +1954,28 @@ export default function MySeasonTab({
                     </details>
                   )} />
               )}
-              <LineCompareChart title="Your score vs. your opponents and the league"
-                hint={`${fmtRecord(report.inConfRecord)} in ${conf} · ${fmtRecord(report.crossRecord)} vs. ${conf === 'AFC' ? 'NFC' : 'AFC'}`}
-                weeks={lineWeeks} series={lineSeries} onPick={pickWeek} />
-              <div className={effWide ? 'xl:col-span-2' : ''}>
-                <EfficiencyChart wide={effWide} cmp={cmp} weeks={weeks} onPick={pickWeek} misses={report.lineupMisses} perfectWeeks={report.perfectWeeks} avgLeft={report.avgLeft} seasonPct={report.sitStart?.pct}
-                  leftTotal={report.sitStart?.left ?? null} worstWeek={report.sitStart?.worst || null} />
-              </div>
             </div>
-          </Section>
+          </Collapsible>
 
-          <Section id="ms-players" title="Your players" hint="Points count only in weeks the player started for you">
+          <Collapsible id="ms-players" title="Players" summary="Where your points came from, who to watch, and box-score stats. Points count only in weeks a player started for you.">
+            {report.teamStats && (
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-baseline gap-x-3"><span className={KICKER}>Where your points came from</span><span className={HINT}>{withThem(explorerSummary || 'By scoring category and by player', themFantasy)}</span></div>
+                <FantasyBreakdown stats={report.teamStats} categories={report.scoringCategories} weights={report.scoringWeights} ranks={report.statRanks} conf={conf} sources={report.pointSources} onPickWeek={pickWeek} cmp={report.statCompare ? cmp : null} />
+              </div>
+            )}
+            <div className="flex flex-wrap items-baseline gap-x-3"><span className={KICKER}>Players to watch</span><span className={HINT}>Bars use the same position colors as above</span></div>
             <div className="grid gap-3 lg:grid-cols-3">
-              <PlayerList title="Scored the most for you" rows={report.topStarters.slice(0, 5)} empty="No starter points yet." them={themRows(cmp?.players?.top, p => `${p.points.toFixed(1)} pts`)}
-                sub={p => `${p.starts} start${p.starts === 1 ? '' : 's'} · best game ${p.best.points.toFixed(2)} (Wk ${p.best.week})`} tone="var(--pos)"
-                gamesOf={p => p.log.map(g => ({ label: `Week ${g.week}`, value: g.points.toFixed(2), onClick: () => pickWeek(g.week) }))} />
               <PlayerList title="Scored on your bench" rows={report.topBench} empty="Nothing notable sat on your bench." them={themRows(cmp?.players?.bench, p => `${p.points.toFixed(1)} pts`)}
                 sub={p => `${p.weeks} week${p.weeks === 1 ? '' : 's'} on the bench · best ${p.best.points.toFixed(2)} (Wk ${p.best.week})`} tone="var(--neg)"
                 gamesOf={p => p.log.map(g => ({ label: `Week ${g.week} (on your bench)`, value: g.points.toFixed(2), onClick: () => pickWeek(g.week) }))} />
-              <div className={FRAME}>
-                <CardHeader title="Points by position" />
-                <ul className={`${BODY} space-y-2`}>
-                  {report.byPosition.map(p => (
-                    <li key={p.pos}>
-                      <div className="flex justify-between text-sm"><span className="font-semibold text-[var(--text)]">{p.pos}</span><span className="tabular-nums text-[var(--text2)]">{p.points.toFixed(1)} <span className="text-[11px] text-[var(--muted)]">({Math.round(p.share * 100)}%)</span></span></div>
-                      <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-[var(--surface2)]"><div className="h-full rounded-full bg-[var(--accent)]" style={{ width: `${p.share * 100}%` }} /></div>
-                      {cmp && Number.isFinite(cmp.byPos?.[p.pos]) && <ThemLine label={cmp.short} text={`${cmp.byPos[p.pos].toFixed(1)}${cmpPosTotal ? ` (${Math.round((cmp.byPos[p.pos] / cmpPosTotal) * 100)}%)` : ''}`} gap={signed(p.points - cmp.byPos[p.pos])} ahead={p.points > cmp.byPos[p.pos]} />}
-                    </li>
-                  ))}
-                </ul>
-              </div>
               <PlayerList title={<span title="Points below Sleeper's pregame projection, added up over the weeks you started him">Biggest busts vs. projections</span>} hint="2+ starts" them={themRows(cmp?.players?.busts, p => signed(p.deltaSum, 0))}
                 rows={report.bustsVsProj} getValue={p => p.deltaSum} fmt={v => signed(v, 0)} empty="Nobody is far under their projections." toneOf={() => 'var(--neg)'}
                 sub={p => `Worst game: ${p.worstDelta.points.toFixed(2)} vs ${p.worstDelta.projected.toFixed(2)} projected (Wk ${p.worstDelta.week}) · ${p.deltaStarts} starts`}
                 gamesOf={p => p.deltaLog.map(g => ({ label: `Week ${g.week}: ${g.points.toFixed(2)} vs ${g.projected.toFixed(2)} projected`, value: signed(g.delta, 2), onClick: () => pickWeek(g.week) }))} />
-              <PlayerList title={<span title="Points above Sleeper's pregame projection, added up over the weeks you started him">Biggest risers vs. projections</span>} hint="2+ starts" them={themRows(cmp?.players?.risers, p => signed(p.deltaSum, 0))}
-                rows={report.risersVsProj} getValue={p => p.deltaSum} fmt={v => signed(v, 0)} empty="Nobody is far over their projections." toneOf={() => 'var(--pos)'}
-                sub={p => `Best game: ${p.bestDelta.points.toFixed(2)} vs ${p.bestDelta.projected.toFixed(2)} projected (Wk ${p.bestDelta.week}) · ${p.deltaStarts} starts`}
-                gamesOf={p => p.deltaLog.map(g => ({ label: `Week ${g.week}: ${g.points.toFixed(2)} vs ${g.projected.toFixed(2)} projected`, value: signed(g.delta, 2), onClick: () => pickWeek(g.week) }))} />
               <PlayerList title={<span title="Games his team played while he was on your roster and he didn't (injury, IR, suspension or inactive). Byes don't count.">Out the most games</span>} hint="Byes don't count"
                 rows={report.mostMissed} getValue={p => p.missed.length} fmt={v => `${v}`} unit="games" empty={report.hasStats ? 'Nobody on your roster has missed a game.' : 'Loading games-played data…'} toneOf={() => 'var(--neg)'}
                 sub={p => `Week${p.missed.length === 1 ? '' : 's'} ${p.missed.join(', ')}${p.startedMissed ? ` · you started him ${p.startedMissed} of those` : ''}${p.nowStatus ? ` · now listed ${p.nowStatus}` : ''}`} />
-              <PlayerList title={<span title="Games out, plus games he played under half his usual snaps (hurt mid-game or a lost role). Snap counts are real; Sleeper doesn't label the injury.">Missed or left early</span>} hint="Out, or under half his snaps"
-                rows={report.mostHurt} getValue={p => p.hurt} fmt={v => `${v}`} unit="games" empty={report.hasStats ? 'No player stands out.' : 'Loading snap-count data…'} toneOf={() => 'var(--live)'}
-                sub={p => `${p.missed.length} out${p.limited.length ? ` · ${p.limited.length} limited (wk ${p.limited.join(', ')})` : ''}`} />
               <PlayerList title="Scored the most against you" rows={report.topAgainst} empty="No opposing lineup data yet." tone="var(--neg)"
                 sub={p => `${p.games} game${p.games === 1 ? '' : 's'} against you · best ${p.best.points.toFixed(2)} (Wk ${p.best.week}, for ${who(p.best.opp, conf)})`}
                 gamesOf={p => p.log.map(g => {
@@ -2099,9 +1986,8 @@ export default function MySeasonTab({
                   };
                 })} />
             </div>
-          </Section>
-
-          <Section id="ms-stats" title="Starter stats" hint="Box-score stats from the weeks each player started for you">
+            <div className="space-y-3">
+            <div className="flex flex-wrap items-baseline gap-x-3"><span className={KICKER}>Starter stats</span><span className={HINT}>Box-score stats from the weeks each player started for you</span></div>
             {!statsLoaded && !report.teamStats ? (
               <p className={`${CARD} text-center text-xs text-[var(--muted)]`}>Loading box-score stats…</p>
             ) : !report.teamStats ? (
@@ -2109,10 +1995,7 @@ export default function MySeasonTab({
             ) : (
               <div className="space-y-3">
                 <TeamStatSheet stats={report.teamStats} ranks={report.statRanks} conf={conf} cmp={report.statCompare ? cmp : null} />
-                <Collapsible title="Where your fantasy points came from" summary={withThem(explorerSummary || 'By scoring category and by player', themFantasy)}>
-                  <FantasyBreakdown stats={report.teamStats} categories={report.scoringCategories} weights={report.scoringWeights} ranks={report.statRanks} conf={conf} sources={report.pointSources} onPickWeek={pickWeek} cmp={report.statCompare ? cmp : null} />
-                </Collapsible>
-                <Collapsible flush title="Starter grid" summary="QB, RB, WR and TE starters by position. Tap a header to sort.">
+                <Collapsible flush title="Player stats by position" summary="QB, RB, WR and TE starters, with a comparison row. Tap a header to sort.">
                 <StarterStatGrid grid={report.statGrid} weights={report.scoringWeights} cmp={report.statCompare ? cmp : null} />
                 </Collapsible>
                 {report.kickerRows?.length > 0 && (
@@ -2136,7 +2019,8 @@ export default function MySeasonTab({
                 )}
               </div>
             )}
-          </Section>
+            </div>
+          </Collapsible>
 
           {report.myPicks.length > 0 && (
             <Collapsible id="ms-draft" title="Draft review" summary={withThem(draftSummary, themDraft)}>
@@ -2144,7 +2028,7 @@ export default function MySeasonTab({
             </Collapsible>
           )}
 
-          <Section id="ms-moves" title="Moves">
+          <Collapsible id="ms-moves" title="Moves" summary="Your trades, waiver pickups and drops">
           <div className="space-y-3">
           {report.tradeList.length > 0 && (
             <Collapsible title="Your trades" summary={withThem(tradesSummary, themTrades)}>
@@ -2161,46 +2045,9 @@ export default function MySeasonTab({
           <Collapsible flush title="Waiver wire & drops" summary={withThem(waiverSummary, themWaiver)}>
             <WaiverLog log={report.moveLog} />
           </Collapsible>
-
-          {report.dramaPlayers.length > 0 && (
-            <Collapsible title="Drama on your roster" summary={withThem(dramaSummary || 'Real-life headlines around your players', themDrama && `drama ${themDrama}`)}>
-              <ul className="grid gap-x-8 gap-y-3 text-xs lg:grid-cols-2">
-                {report.dramaPlayers.map(p => (
-                  <li key={p.player}>
-                    <div className="text-sm font-bold text-[var(--text)]">{p.player} <span className="font-normal text-[var(--muted)]">{[p.position, p.nflTeam].filter(Boolean).join(' · ')}</span> <span className="text-[var(--text2)]">+{p.points}</span></div>
-                    {p.evidence.slice(0, 2).map(e => (
-                      <div key={`${e.tag}|${e.text}`} className="text-[var(--text2)]">
-                        <span className="font-bold">{e.tag}</span> · {e.date ? `${e.date} · ` : ''}{e.text}{' '}
-                        {e.link ? <a href={e.link} target="_blank" rel="noreferrer" className="underline">({e.source})</a> : <span>({e.source})</span>}
-                      </div>
-                    ))}
-                  </li>
-                ))}
-              </ul>
-              <p className={HINT}>Tap a source to read it.</p>
-            </Collapsible>
-          )}
           </div>
-          </Section>
-
-          <Collapsible flush id="ms-h2h" title="Head to head" summary={h2hSummary}>
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm [&_td]:px-3 [&_td]:py-2 [&_th]:px-3 [&_th]:py-2">
-                <thead className="bg-[var(--surface2)] text-[11px] uppercase text-[var(--text2)]">
-                  <tr><th>Opponent</th><th>Record</th><th className="text-right">Avg margin</th></tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--border)]/70">
-                  {report.headToHead.map(o => (
-                    <tr key={o.manager}>
-                      <td>{cmp?.kind === 'manager' && o.manager === target && <CmpDot />}<Who manager={o.manager} conf={o.conf} showLogo className="font-semibold" /></td>
-                      <td className="font-bold tabular-nums">{fmtRecord(o)}</td>
-                      <td className={`text-right tabular-nums font-semibold ${o.margin >= 0 ? 'text-[var(--pos)]' : 'text-[var(--neg)]'}`}>{signed(o.margin / o.games, 1)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
           </Collapsible>
+
         </>
       )}
     </div>

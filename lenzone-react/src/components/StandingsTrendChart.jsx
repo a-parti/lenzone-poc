@@ -14,7 +14,7 @@ const makeDims = (WIDTH, HEIGHT, MARGIN, FS) => ({
   PLOT_W: WIDTH - MARGIN.left - MARGIN.right,
   PLOT_H: HEIGHT - MARGIN.top - MARGIN.bottom
 });
-const DIMS_WIDE = makeDims(600, 300, { top: 20, right: 20, bottom: 38, left: 52 }, 13);
+const DIMS_WIDE = makeDims(900, 380, { top: 20, right: 24, bottom: 38, left: 56 }, 14);
 const DIMS_NARROW = makeDims(330, 260, { top: 16, right: 12, bottom: 34, left: 44 }, 11.5);
 const FALLBACK_COLOR = "#8FA3AD";
 
@@ -86,7 +86,7 @@ function ChartPanel({ conf, title, series, weeks, yMin, yMax, formatY, zeroLine 
   return (
     <div className="min-w-0 w-full max-w-2xl mx-auto lg:max-w-none">
       <div className="flex items-center gap-3 mb-1">
-        <span className={`text-xs font-bold uppercase tracking-[0.2em] ${conf === 'AFC' ? 'text-[var(--afc)]' : 'text-[var(--nfc)]'}`}>{conf}</span>
+        <span className={`text-xs font-bold uppercase tracking-[0.2em] ${conf === 'AFC' ? 'text-[var(--afc)]' : conf === 'NFC' ? 'text-[var(--nfc)]' : 'text-[var(--text2)]'}`}>{conf}</span>
         <span className="h-px flex-1 bg-[var(--border)]" />
       </div>
       <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} className="w-full h-auto" role="img" aria-label={`${title} -- ${conf}`} onMouseLeave={() => setHover(null)}>
@@ -100,6 +100,10 @@ function ChartPanel({ conf, title, series, weeks, yMin, yMax, formatY, zeroLine 
           <line x1={MARGIN.left} x2={WIDTH - MARGIN.right} y1={yFor(0)} y2={yFor(0)} stroke="var(--text2)" strokeWidth={1.5} strokeDasharray="6 4" />
         )}
         <text x={MARGIN.left - 8} y={HEIGHT - 8} textAnchor="end" fontSize={FS} fontWeight={700} fill="var(--muted)">Wk</text>
+        <line x1={MARGIN.left} x2={WIDTH - MARGIN.right} y1={HEIGHT - MARGIN.bottom} y2={HEIGHT - MARGIN.bottom} stroke="var(--border2)" strokeWidth={1} />
+        {weeks.map(w => (
+          <line key={`t${w}`} x1={xFor(w)} x2={xFor(w)} y1={HEIGHT - MARGIN.bottom} y2={HEIGHT - MARGIN.bottom + 5} stroke="var(--border2)" strokeWidth={1} />
+        ))}
         {weeks.map(w => (
           <text key={w} x={xFor(w)} y={HEIGHT - 8} textAnchor="middle" fontSize={FS} fill="var(--muted)">{w}</text>
         ))}
@@ -144,7 +148,7 @@ function ChartPanel({ conf, title, series, weeks, yMin, yMax, formatY, zeroLine 
         </p>
         {/* Two newspaper-style columns (1-6 down the left, 7-12 down the right) so the ranking reads
             top to bottom; a single list on phones. */}
-        <ol className="min-[480px]:columns-2 gap-x-4">
+        <ol className="min-[480px]:columns-2 lg:columns-3 gap-x-4">
           {rankedTeams.map((s, i) => (
             <li key={s.manager} className="break-inside-avoid">
               <button
@@ -185,8 +189,7 @@ function ChartPanel({ conf, title, series, weeks, yMin, yMax, formatY, zeroLine 
   );
 }
 
-// One metric: AFC and NFC panels side by side (stacked on phones) on the SAME y-scale, so the two
-// conferences can be compared directly without 24 lines crowding one chart. One export covers both.
+// One metric for the whole league: all 24 teams on one chart, with the legend ranking them.
 function TrendCard({ title, titleNode = null, note = null, chartId, panels, weeks, yMin, yMax, formatY, zeroLine = false, legendMode = "last", panelOptions = {} }) {
   const exportRef = useRef(null);
   const imageExport = useElementPngExport(exportRef, `lenzone-${chartId}-trend`, { minWidth: 1100 });
@@ -205,11 +208,7 @@ function TrendCard({ title, titleNode = null, note = null, chartId, panels, week
       </CardHeader>
       <div className="p-3 sm:p-4">
         {note && <p className="mb-2 text-xs text-[var(--text2)]">{note}</p>}
-        <div className="grid grid-cols-1 lg:grid-cols-[1fr_auto_1fr] gap-4 lg:gap-6">
-          <ChartPanel conf="AFC" title={title} series={panels.AFC} weeks={weeks} yMin={yMin} yMax={yMax} formatY={formatY} zeroLine={zeroLine} legendMode={legendMode} {...panelOptions} />
-          <div className="hidden lg:block w-px bg-[var(--border)]" aria-hidden="true" />
-          <ChartPanel conf="NFC" title={title} series={panels.NFC} weeks={weeks} yMin={yMin} yMax={yMax} formatY={formatY} zeroLine={zeroLine} legendMode={legendMode} {...panelOptions} />
-        </div>
+        <ChartPanel conf="League" title={title} series={[...panels.AFC, ...panels.NFC]} weeks={weeks} yMin={yMin} yMax={yMax} formatY={formatY} zeroLine={zeroLine} legendMode={legendMode} {...panelOptions} />
       </div>
     </div>
   );
@@ -251,18 +250,9 @@ export default function StandingsTrendChart({
     };
   });
 
-  // Conference standing after each completed week (Week 0 is a synthetic everyone-tied baseline, so
-  // it's left off). Same ranking/tiebreak as the standings table.
-  const rankPanels = useMemo(() => {
-    const panels = cumulative('rank');
-    ['AFC', 'NFC'].forEach(conf => panels[conf].forEach(s => { s.points = s.points.filter(p => p.week >= 1); }));
-    return panels;
-  }, [history, afcManagers, nfcManagers, hexColorMap]);
-  const rankWeeks = useMemo(() => Array.from({ length: latestCompletedWeek }, (_, i) => i + 1), [latestCompletedWeek]);
-  const teamsPerConf = Math.max(afcManagers.length, nfcManagers.length, 1);
   const pfPanels = useMemo(() => cumulative('pf'), [history, afcManagers, nfcManagers, hexColorMap]);
-  const paIntraPanels = useMemo(() => runningTotal(r => r.paIntra), [weeklyHistory, afcManagers, nfcManagers, hexColorMap]);
-  const paCrossPanels = useMemo(() => runningTotal(r => r.paCross), [weeklyHistory, afcManagers, nfcManagers, hexColorMap]);
+  // Weighted like the scoring (and the standings wPA column): 2/3 in-conference + 1/3 cross-conference.
+  const wpaPanels = useMemo(() => runningTotal(r => r.paCross != null ? (2 * (r.paIntra || 0) + r.paCross) / 3 : r.paIntra), [weeklyHistory, afcManagers, nfcManagers, hexColorMap]);
 
   const allValues = (panels) => [...panels.AFC, ...panels.NFC].flatMap(s => s.points.map(p => p.value));
   // One shared range per metric across BOTH conferences, so the panels are directly comparable.
@@ -283,8 +273,7 @@ export default function StandingsTrendChart({
     return { AFC: shift(panels.AFC), NFC: shift(panels.NFC) };
   };
   const pfGap = useMemo(() => vsAverage(pfPanels), [pfPanels]);
-  const paIntraGap = useMemo(() => vsAverage(paIntraPanels), [paIntraPanels]);
-  const paCrossGap = useMemo(() => vsAverage(paCrossPanels), [paCrossPanels]);
+  const wpaGap = useMemo(() => vsAverage(wpaPanels), [wpaPanels]);
 
   if (latestCompletedWeek < 1) {
     return (
@@ -297,28 +286,16 @@ export default function StandingsTrendChart({
   return (
     <section className="space-y-6">
       <TrendCard
-        chartId="rank" title="Conference Standing" panels={rankPanels} weeks={rankWeeks}
-        note="Where each team sat in its conference after every week. #1 is at the top."
-        yMin={1} yMax={teamsPerConf} formatY={(v) => `#${Math.round(v)}`}
-        panelOptions={{ invertY: true, lowerIsBetter: true, fixedTicks: [1, 3, 6, 9, teamsPerConf] }}
-      />
-      <TrendCard
         chartId="pf" title="Points For vs. League Average" titleNode={<span>Points For (<Abbr term="PF" />) vs. League Average</span>}
         note="Each line is a team's season total minus the average of all 24 teams at that week. Above the dashed line = scoring more than the typical team."
         panels={pfGap} weeks={weeks} zeroLine
         yMin={minOf(pfGap)} yMax={maxOf(pfGap)} formatY={signedWhole}
       />
       <TrendCard
-        chartId="pa-intra" title="Points Against vs. League Average -- In-Conference" titleNode={<span>Points Against (<Abbr term="PA" />) vs. League Average · In-Conference</span>}
-        note="Season total of points scored against each team in its in-conference games, minus the 24-team average. Above the dashed line = faced more points than the typical team."
-        panels={paIntraGap} weeks={weeks} zeroLine
-        yMin={minOf(paIntraGap)} yMax={maxOf(paIntraGap)} formatY={signedWhole}
-      />
-      <TrendCard
-        chartId="pa-cross" title="Points Against vs. League Average -- Cross-Conference" titleNode={<span>Points Against (<Abbr term="PA" />) vs. League Average · Cross-Conference</span>}
-        note="Same idea for the cross-conference games."
-        panels={paCrossGap} weeks={weeks} zeroLine
-        yMin={minOf(paCrossGap)} yMax={maxOf(paCrossGap)} formatY={signedWhole}
+        chartId="wpa" title="Weighted Points Against vs. League Average" titleNode={<span>Weighted Points Against (<Abbr term="wPA" />) vs. League Average</span>}
+        note="Each line is a team's season wPA (two-thirds in-conference opponent, one-third cross-conference opponent) minus the 24-team average. Above the dashed line = faced more points than the typical team."
+        panels={wpaGap} weeks={weeks} zeroLine
+        yMin={minOf(wpaGap)} yMax={maxOf(wpaGap)} formatY={signedWhole}
       />
     </section>
   );

@@ -45,7 +45,6 @@ import PlayerModal from './components/PlayerModal';
 import { TeamColorProvider } from './context/TeamColorContext';
 import { MyTeamProvider, useMyTeam } from './context/MyTeamContext';
 import { resolveEasterEggSoundUrl } from './lib/genericSounds';
-import { buildDramaBoard } from './lib/dramaMeter';
 import { ImageLightboxProvider } from './context/ImageLightboxContext';
 import { TeamLogoProvider } from './context/TeamLogoContext';
 import { PlayerPhotoProvider } from './context/PlayerPhotoContext';
@@ -54,9 +53,6 @@ import { buildConferenceColorMap, buildConferenceHexColorMap, getDraftSlotMap } 
 const GraphsTab = lazy(() => import('./components/GraphsTab'));
 const WeekHighlights = lazy(() => import('./components/GraphsTab').then(m => ({ default: m.WeekHighlights })));
 const MySeasonTab = lazy(() => import('./components/MySeasonTab'));
-const MemesTab = lazy(() => import('./components/MemesTab'));
-// The Memes (🌶️) tab is switched off for everyone; set to true to bring it back.
-const MEMES_ENABLED = false;
 const BroadcastGraphs = lazy(() => import('./components/BroadcastGraphs'));
 import { getRealName } from './lib/realNames';
 import { scoringFieldFor, computeRosterProjection, computeBlendedRosterScore, buildOwnerMap, buildAcquisitionHistory, computeMoveCounts, playerLabel, projectedPoints, computeWaiverWireMvp, computePlayerHighlights } from './lib/players';
@@ -357,8 +353,7 @@ const STANDINGS_SORT_ACCESSORS = {
   playoffPct: item => item.playoffPct ?? -1,
   form: item => item.form ? (item.form.wins - item.form.losses) * 1000 + item.form.recentAvg : -1e9,
   faab: item => parseFaab(item.faab),
-  moves: item => item.moves,
-  drama: item => item.drama ?? 0
+  moves: item => item.moves
 };
 
 function SortHeader({ label, sortKey, activeKey, dir, onClick, title }) {
@@ -634,12 +629,10 @@ function StandingsScopeToggle({ scope, onChange, target }) {
 
 // `compact` shows the one-line-per-team layout at every width (the side-by-side AFC/NFC view);
 // otherwise desktop gets the full stat table and phones the compact rows.
-const DRAMA_TITLE = 'Drama Meter: real-life drama (suspensions, fines, fights, holdouts, trade demands, feuds, legal trouble) around the players on this roster. The Drama group on the Stats page lists every item and its source.';
 
-function StandingsTable({ conf, rows: standingRows, afcData, nfcData, latestCompletedWeek, headerExtra = null, compact = false, hideWeek = false, prizeBadges = null, dramaScores = null, draftSlots = null }) {
+function StandingsTable({ conf, rows: standingRows, afcData, nfcData, latestCompletedWeek, headerExtra = null, compact = false, hideWeek = false, prizeBadges = null, draftSlots = null }) {
   const rows = standingRows.map(r => ({
     ...r,
-    ...(dramaScores ? { drama: dramaScores.get(`${r.conf}:${r.manager}`) ?? 0 } : {}),
     draft: draftSlots?.get(`${r.conf}:${r.manager}`) ?? null
   }));
   const whole = conf == null;
@@ -714,7 +707,6 @@ function StandingsTable({ conf, rows: standingRows, afcData, nfcData, latestComp
               <SortHeader label="Last 4" sortKey="form" activeKey={sortKey} dir={sortDir} onClick={handleSort} title="Record over the last 4 weeks, counting both games each week. Hover a team for week-by-week results." />
               <SortHeader label="Draft" sortKey="draft" activeKey={sortKey} dir={sortDir} onClick={handleSort} title="Draft position: where this team picked in its conference draft" />
               <SortHeader label="Moves" sortKey="moves" activeKey={sortKey} dir={sortDir} onClick={handleSort} title="Roster moves this season: every completed waiver claim, free-agent add, drop and trade" />
-              {dramaScores && <SortHeader label="Drama" sortKey="drama" activeKey={sortKey} dir={sortDir} onClick={handleSort} title={DRAMA_TITLE} />}
             </tr>
           </thead>
           <tbody className="divide-y divide-[var(--border)]/70">
@@ -755,7 +747,6 @@ function StandingsTable({ conf, rows: standingRows, afcData, nfcData, latestComp
                 <td className="py-2 px-2"><RecentForm form={item.form} /></td>
                 <td className="py-2 px-2 tabular-nums text-[var(--text2)]" title="Where this team picked in its conference draft">{item.draft != null ? `#${item.draft}` : '—'}</td>
                 <td className="py-2 px-2 tabular-nums font-semibold" title="Roster moves this season: waiver claims, free-agent adds, drops and trades">{item.moves ?? 0}</td>
-                {dramaScores && <td className="py-2 px-2 tabular-nums" title={DRAMA_TITLE}><span className={item.drama > 0 ? 'font-bold text-[var(--text)]' : 'text-[var(--muted)]'}>{item.drama}</span></td>}
               </tr>
               );
             })}
@@ -790,7 +781,6 @@ function StandingsTable({ conf, rows: standingRows, afcData, nfcData, latestComp
                 <span className="truncate text-[11px] leading-tight text-[var(--muted)]">
                   {compactSecondary(item.manager, item.conf)}
                   <span title="Roster moves this season">{item.moves ?? 0} moves</span>
-                  {item.drama > 0 && <span title={DRAMA_TITLE}> · {item.drama} drama</span>}
                 </span>
                 <span className="shrink-0"><PrizeBadges inline prizes={prizeBadges?.[`${item.conf}:${item.manager}`]} /></span>
               </div>
@@ -966,7 +956,7 @@ function mergeMatchupWeek(previous, week, pairs) {
   };
 }
 
-const VALID_TABS = new Set(["currentWeek", "standings", "matchups", "stats", "playoffs", "myseason", "players", "memes", "teams", "charter"]);
+const VALID_TABS = new Set(["currentWeek", "standings", "matchups", "stats", "playoffs", "myseason", "players", "teams", "charter"]);
 // Old bookmarked hashes keep landing somewhere sensible after the navigation consolidation.
 const LEGACY_TAB_PARENTS = {
   // The old "who are you?" landing page is gone; the header picker replaced it.
@@ -1086,9 +1076,8 @@ export default function App() {
   const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
 
   const [isAdmin, setIsAdmin] = useState(() => localStorage.getItem('lenzone_admin') === 'true');
-  // A deep link to the admin-only broadcast tab from a non-admin session (or to the Memes tab while
-  // it's switched off) lands on Standings instead of a blank page.
-  useEffect(() => { if ((activeTab === "teams" && !isAdmin) || (activeTab === "memes" && !MEMES_ENABLED)) setActiveTab("standings"); }, [activeTab, isAdmin]);
+  // A deep link to the admin-only broadcast tab from a non-admin session lands on Standings instead of a blank page.
+  useEffect(() => { if ((activeTab === "teams" && !isAdmin)) setActiveTab("standings"); }, [activeTab, isAdmin]);
   // Keeps the URL in sync even on first load (so the address bar always reflects real state,
   // ready to copy/share/bookmark).
   useEffect(() => {
@@ -1928,16 +1917,6 @@ export default function App() {
     () => weekTeamResults(selectedWeek, afcSeason, nfcSeason, schedule, afcManagers, nfcManagers),
     [selectedWeek, afcSeason, nfcSeason, schedule, afcManagers, nfcManagers]
   );
-  // Drama Meter input: every roster plus the live ESPN feeds (lib/dramaMeter.js).
-  const dramaInput = useMemo(() => ({
-    rosters: [
-      ...(afcData.rosters || []).map(r => ({ manager: r.manager, conf: 'AFC', players: r.players })),
-      ...(nfcData.rosters || []).map(r => ({ manager: r.manager, conf: 'NFC', players: r.players }))
-    ],
-    playersDB, headlines: nflHeadlines, notes: nflPlayerNotes
-  }), [afcData.rosters, nfcData.rosters, playersDB, nflHeadlines, nflPlayerNotes]);
-  const dramaBoard = useMemo(() => buildDramaBoard(dramaInput), [dramaInput]);
-  const dramaScoreByTeam = useMemo(() => new Map(dramaBoard.map(r => [`${r.conf}:${r.manager}`, r.score])), [dramaBoard]);
   const funLuck = useMemo(
     () => allPlayLuck(latestCompletedWeek, afcSeason, nfcSeason, schedule, afcManagers, nfcManagers),
     [latestCompletedWeek, afcSeason, nfcSeason, schedule, afcManagers, nfcManagers]
@@ -2018,8 +1997,6 @@ export default function App() {
     { id: "currentWeek", label: "Match", shortLabel: "Match", icon: Calendar, keywords: "my week matchup" },
     { id: "playoffs", label: "Playoffs", shortLabel: "Playoffs", icon: GitBranch },
     { id: "myseason", label: "My Season", shortLabel: "My Season", icon: Sparkles, keywords: "season review wrapped stats highlights" },
-    // Memes is labeled with just the emoji (no icon); ariaLabel and keywords keep it findable.
-    ...(MEMES_ENABLED ? [{ id: "memes", label: "🌶️", shortLabel: "🌶️", ariaLabel: "Memes", keywords: "memes gifs spicy" }] : []),
     ...(isAdmin ? [{ id: "teams", label: "MS Teams Broadcast", shortLabel: "Broadcast", icon: Megaphone }] : [])
   ];
   // The League tab stays highlighted on all three of its pages.
@@ -2055,7 +2032,7 @@ export default function App() {
         <AdminLoginModal onClose={() => setShowLoginModal(false)} onSuccess={handleLoginSuccess} />
       )}
       <CommandPalette
-        tabs={[...tabs, { id: "matchups", label: "Scoreboard", shortLabel: "Scoreboard", icon: Swords, keywords: "matchups week games scores" }, { id: "stats", label: "Stats", shortLabel: "Stats", icon: ChartColumn, keywords: "graphs luck drama trends lineups charts league points" }, { id: "players", label: "Rosters & Moves", shortLabel: "Rosters", icon: Users, keywords: "league activity trades waivers rosters draft player search" }]} onSelect={navigateToTab} open={commandPaletteOpen} setOpen={setCommandPaletteOpen}
+        tabs={[...tabs, { id: "matchups", label: "Scoreboard", shortLabel: "Scoreboard", icon: Swords, keywords: "matchups week games scores" }, { id: "stats", label: "Stats", shortLabel: "Stats", icon: ChartColumn, keywords: "graphs luck trends charts" }, { id: "players", label: "Rosters & Moves", shortLabel: "Rosters", icon: Users, keywords: "league activity trades waivers rosters draft player search" }]} onSelect={navigateToTab} open={commandPaletteOpen} setOpen={setCommandPaletteOpen}
         playersDB={playersDB} afcManagers={afcManagers} nfcManagers={nfcManagers}
       />
       <RosterModal
@@ -2260,7 +2237,7 @@ export default function App() {
                   <div data-standings-anchor="table" className="scroll-mt-24">
                     <StandingsTable conf={null}
                       rows={[...afcStandings, ...nfcStandings].sort((a, b) => b.totalPts - a.totalPts || b.pfAvg - a.pfAvg).map((row, i) => ({ ...row, rank: i + 1 }))}
-                      afcData={afcData} nfcData={nfcData} latestCompletedWeek={latestCompletedWeek} prizeBadges={prizeBadges} dramaScores={dramaScoreByTeam} draftSlots={draftSlotByTeam} />
+                      afcData={afcData} nfcData={nfcData} latestCompletedWeek={latestCompletedWeek} prizeBadges={prizeBadges} draftSlots={draftSlotByTeam} />
                     <BadgeKey />
                   </div>
                 ) : (
@@ -2269,7 +2246,7 @@ export default function App() {
                       {["AFC", "NFC"].map(conf => (
                         <div key={conf} className={`min-w-0 ${conf === standingsConf ? "" : "hidden lg:block"}`}>
                           <StandingsTable conf={conf} compact={standingsDetail === "compact"} hideWeek rows={conf === "AFC" ? afcStandings : nfcStandings}
-                            afcData={afcData} nfcData={nfcData} latestCompletedWeek={latestCompletedWeek} prizeBadges={prizeBadges} dramaScores={dramaScoreByTeam} draftSlots={draftSlotByTeam} />
+                            afcData={afcData} nfcData={nfcData} latestCompletedWeek={latestCompletedWeek} prizeBadges={prizeBadges} draftSlots={draftSlotByTeam} />
                         </div>
                       ))}
                     </div>
@@ -2288,7 +2265,7 @@ export default function App() {
               afcStandings={afcStandings} nfcStandings={nfcStandings}
               scope={standingsScope} onScopeChange={(scope) => chooseStandingsScope(scope, null)}
               confPick={standingsConf} onConfPick={setStandingsConfPick}
-              luck={funLuck} drama={dramaBoard} heat={funHeat} completedWeeks={completedWeeks}
+              luck={funLuck} heat={funHeat} completedWeeks={completedWeeks}
               fleece={funFleece} sitStart={funSitStart} boomBust={funBoomBust} seasonBoom={funSeasonBoom} waiver={funWaiver} draft={funDraft} playersLoading={playersLoading}
               standingsHistory={standingsHistory} weeklyPfPaHistory={weeklyPfPaHistory}
               afcManagers={afcManagers} nfcManagers={nfcManagers}
@@ -2344,7 +2321,7 @@ export default function App() {
               afcSeason={afcSeason} nfcSeason={nfcSeason} schedule={schedule}
               standings={[...afcStandings, ...nfcStandings]}
               luck={funLuck} boomBust={funBoomBust} seasonBoom={funSeasonBoom} sitStart={funSitStart}
-              waiver={funWaiver} fleece={funFleece} prizes={prizeBadges} benchByWeek={funBenchByWeek} drama={dramaBoard}
+              waiver={funWaiver} fleece={funFleece} prizes={prizeBadges} benchByWeek={funBenchByWeek}
               standingsHistory={standingsHistory} playersDB={playersDB} draft={funDraft}
               afcTransactions={afcTransactions} nfcTransactions={nfcTransactions}
               afcRosterIdMap={afcData.rosterIdMap} nfcRosterIdMap={nfcData.rosterIdMap}
@@ -2469,22 +2446,6 @@ export default function App() {
                 )}
               </div>
           </div>
-        )}
-
-        {/* TAB: MEMES -- real memes and GIFs about how each team and its players did this week. */}
-        {activeTab === "memes" && MEMES_ENABLED && (
-          <MemesTab
-            week={selectedWeek} onSelectWeek={setSelectedWeek} seasonWeeks={SEASON_WEEKS}
-            isWeekFinal={isSelectedWeekFinal}
-            boardInput={{
-              weekRows: funWeekRows, weeklyAwards, pregameScores: pregameScoreByManager,
-              afcData, nfcData, afcSeason, nfcSeason, playersDB, recapTransactions, waiverWireMvp,
-              standingsHistory,
-              luck: allPlayLuck(selectedWeek, afcSeason, nfcSeason, schedule, afcManagers, nfcManagers),
-              playerHighlights: computePlayerHighlights(afcData, nfcData, afcSeason, nfcSeason, selectedWeek, weekProjections)
-            }}
-            isAdmin={isAdmin}
-          />
         )}
 
         {/* TAB: MS TEAMS RECAP (admin only) */}

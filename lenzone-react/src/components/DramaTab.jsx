@@ -13,7 +13,7 @@ export default function DramaTab({ board }) {
     <div className="mx-auto max-w-3xl rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm">
       <h2 className="text-lg font-black text-[var(--text)]">Drama Meter</h2>
       <p className="mb-3 text-xs text-[var(--text2)]">
-        Real-life drama from each team's players: current ESPN headlines and notes, plus a sourced history file for older incidents, including legal matters. Every point links to its source.
+        Real-life drama around each team's players: suspensions, fines, fights, holdouts, trade demands, feuds and legal trouble, from current ESPN headlines and notes plus a sourced list of notable moments. Every point links to its source.
       </p>
       {quiet && (
         <div className="mb-3 rounded-md border border-[var(--border)]/80 bg-[var(--surface2)] p-3 text-xs text-[var(--text2)]">

@@ -212,7 +212,45 @@ function WeeklyScoresChart({ weeks, onPick }) {
           );
         })}
       </svg>
+      {/* Sub-graph on the same week columns: where each week's score ranked among every team that week. */}
+      <ScoringRankStrip weeks={weeks} W={W} PAD={PAD} slot={slot} hover={hover} setHover={setHover} onPick={onPick} />
     </ChartCard>
+  );
+}
+
+// Your scoring rank each week (1 = the highest score in the league that week), as a line under the
+// score bars so each point sits under its own week.
+function ScoringRankStrip({ weeks, W, PAD, slot, hover, setHover, onPick }) {
+  const H = 130, top = 22, bottom = 22;
+  const teams = Math.max(...weeks.map(w => w.leagueTeams));
+  const x = (i) => PAD.l + slot * i + slot / 2;
+  const y = (r) => top + (H - top - bottom) * ((r - 1) / (teams - 1));
+  const pts = weeks.map((w, i) => `${x(i)},${y(w.leagueRank)}`).join(' ');
+  const grid = [1, Math.round(teams / 4), Math.round(teams / 2), Math.round((teams * 3) / 4), teams];
+  return (
+    <div className="mt-1 border-t border-[var(--border)]/60 pt-2">
+      <div className="text-[10px] font-bold uppercase tracking-[0.16em] text-[var(--muted)]">Scoring rank among all {teams} teams <span className="font-medium normal-case tracking-normal">· 1 is the league's top score that week</span></div>
+      <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label="Your scoring rank each week" style={{ fontFamily: DATA_FONT }} onMouseLeave={() => setHover(null)}>
+        {grid.map(r => (
+          <g key={r}>
+            <line x1={PAD.l} x2={W - PAD.r} y1={y(r)} y2={y(r)} stroke="var(--border)" strokeOpacity="0.35" />
+            <text x={PAD.l - 6} y={y(r)} textAnchor="end" dominantBaseline="middle" fontSize="10" fill="var(--muted)">{r}</text>
+          </g>
+        ))}
+        <polyline points={pts} fill="none" stroke="var(--accent)" strokeWidth="2.5" strokeLinejoin="round" />
+        {weeks.map((w, i) => {
+          const dim = hover != null && hover !== w.week;
+          return (
+            <g key={w.week} onClick={() => onPick(w.week)} onMouseEnter={() => setHover(w.week)} style={{ cursor: 'pointer' }} opacity={dim ? 0.45 : 1}>
+              <title>{`Week ${w.week}: ${ordinal(w.leagueRank)} of ${w.leagueTeams} in scoring. Click for the matchup.`}</title>
+              <rect x={x(i) - slot / 2} y={top - 12} width={slot} height={H - top - bottom + 24} fill="transparent" />
+              <circle cx={x(i)} cy={y(w.leagueRank)} r="4.5" fill="var(--surface)" stroke="var(--accent)" strokeWidth="2" />
+              <text x={x(i)} y={y(w.leagueRank) - 9} textAnchor="middle" fontSize="9" fontWeight="800" fill="var(--text)">{w.leagueRank}</text>
+            </g>
+          );
+        })}
+      </svg>
+    </div>
   );
 }
 
@@ -321,26 +359,32 @@ function WeeklyDivergingChart({ title, hint, weeks, getValue, unit, posLabel, ne
   );
 }
 
-// Your score against the two teams you faced each week, as lines.
-function PointsForAgainstChart({ weeks, onPick }) {
+// Lines over the weeks: your score against another set of numbers (your two opponents, or the
+// league's high and average), on the same axis so they read directly against each other.
+const OPPONENT_SERIES = [
+  { key: 'score', label: 'You', color: 'var(--accent)', width: 3 },
+  { key: 'intraOppScore', label: 'In-conference opponent', color: 'var(--proj)', width: 2 },
+  { key: 'crossOppScore', label: 'Cross-conference opponent', color: 'var(--live)', width: 2 }
+];
+const LEAGUE_SERIES = [
+  { key: 'score', label: 'You', color: 'var(--accent)', width: 3 },
+  { key: 'leagueHigh', label: 'League high', color: 'var(--pos)', width: 2 },
+  { key: 'leagueAvg', label: 'League average', color: 'var(--muted)', width: 2, dashed: true }
+];
+function LineCompareChart({ title, hint, weeks, series, onPick }) {
   const [hover, setHover] = useState(null);
   const W = 760, H = 240, PAD = { l: 38, r: 70, t: 14, b: 26 };
-  const vals = weeks.flatMap(w => [w.score, w.intraOppScore, w.crossOppScore].filter(Number.isFinite));
+  const vals = weeks.flatMap(w => series.map(s => w[s.key]).filter(Number.isFinite));
   const ticks = ticksBetween(Math.min(...vals) * 0.9, Math.max(...vals), 5, true);
   const lo = Math.min(...ticks), hi = Math.max(...ticks);
   const x = (i) => PAD.l + ((W - PAD.l - PAD.r) * (weeks.length === 1 ? 0.5 : i / (weeks.length - 1)));
   const y = (v) => PAD.t + (H - PAD.t - PAD.b) * (1 - (v - lo) / (hi - lo));
-  const series = [
-    { key: 'score', label: 'You', color: 'var(--accent)', width: 3 },
-    { key: 'intraOppScore', label: 'In-conference opponent', color: 'var(--proj)', width: 2 },
-    { key: 'crossOppScore', label: 'Cross-conference opponent', color: 'var(--live)', width: 2 }
-  ];
   const path = (key) => weeks.map((w, i) => (Number.isFinite(w[key]) ? `${i === 0 || !Number.isFinite(weeks[i - 1][key]) ? 'M' : 'L'}${x(i)},${y(w[key])}` : '')).join(' ');
   const hw = hover != null ? weeks[hover] : null;
   return (
-    <ChartCard title="Points for vs. points against" hint="What you scored each week against the two teams you played. Above their line means you beat them."
-      legend={series.map(s => <Swatch key={s.key} color={s.color} label={s.label} tick />)}>
-      <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label="Points for versus points against" style={{ fontFamily: DATA_FONT }} onMouseLeave={() => setHover(null)}>
+    <ChartCard title={title} hint={hint}
+      legend={series.map(s => <Swatch key={s.key} color={s.color} label={s.label} tick={!s.dashed} dashed={s.dashed} />)}>
+      <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label={title} style={{ fontFamily: DATA_FONT }} onMouseLeave={() => setHover(null)}>
         {ticks.map(t => (
           <g key={t}>
             <line x1={PAD.l} x2={W - PAD.r} y1={y(t)} y2={y(t)} stroke="var(--border)" strokeOpacity="0.35" />
@@ -354,10 +398,10 @@ function PointsForAgainstChart({ weeks, onPick }) {
             {series.map((s, i) => Number.isFinite(hw[s.key]) && <text key={s.key} x={W - PAD.r + 6} y={PAD.t + 22 + i * 13} fontSize="10" fontWeight="700" fill={s.color}>{hw[s.key].toFixed(1)}</text>)}
           </g>
         )}
-        {series.slice().reverse().map(s => <path key={s.key} d={path(s.key)} fill="none" stroke={s.color} strokeWidth={s.width} strokeLinejoin="round" opacity={s.key === 'score' ? 1 : 0.8} />)}
+        {series.slice().reverse().map(s => <path key={s.key} d={path(s.key)} fill="none" stroke={s.color} strokeWidth={s.width} strokeLinejoin="round" strokeDasharray={s.dashed ? '6 4' : undefined} opacity={s.key === 'score' ? 1 : 0.85} />)}
         {weeks.map((w, i) => (
           <g key={w.week} onClick={() => onPick(w.week)} onMouseEnter={() => setHover(i)} style={{ cursor: 'pointer' }}>
-            <title>{`Week ${w.week}: you ${w.score.toFixed(1)} · in-conference ${w.intraOppScore != null ? w.intraOppScore.toFixed(1) : '—'} · cross-conference ${w.crossOppScore != null ? w.crossOppScore.toFixed(1) : '—'}. Click for the matchup.`}</title>
+            <title>{`Week ${w.week}: ${series.map(s => `${s.label.toLowerCase()} ${Number.isFinite(w[s.key]) ? w[s.key].toFixed(1) : '—'}`).join(' · ')}. Click for the matchup.`}</title>
             <rect x={x(i) - 12} y={PAD.t} width="24" height={H - PAD.t - PAD.b} fill="transparent" />
             {series.map(s => Number.isFinite(w[s.key]) && <circle key={s.key} cx={x(i)} cy={y(w[s.key])} r={s.key === 'score' ? 4 : 3} fill="var(--surface)" stroke={s.color} strokeWidth="2" />)}
             <text x={x(i)} y={H - 8} textAnchor="middle" fontSize="10" fill="var(--muted)">{w.week}</text>
@@ -369,7 +413,7 @@ function PointsForAgainstChart({ weeks, onPick }) {
 }
 
 // How much of your best possible lineup you started each week.
-function EfficiencyChart({ weeks, onPick }) {
+function EfficiencyChart({ weeks, onPick, misses = [], perfectWeeks = 0, avgLeft = null, seasonPct = null }) {
   const [hover, setHover] = useState(null);
   const items = weeks.filter(w => Number.isFinite(w.maxScore) && w.maxScore > 0).map(w => ({ week: w.week, pct: (w.score / w.maxScore) * 100, left: w.maxScore - w.score }));
   if (items.length === 0) return null;
@@ -411,6 +455,28 @@ function EfficiencyChart({ weeks, onPick }) {
           );
         })}
       </svg>
+      <div className="mt-3 grid grid-cols-3 gap-2 text-center">
+        <div className="rounded-lg bg-[var(--surface2)]/50 py-2"><div className="font-display text-lg font-black tabular-nums">{seasonPct != null ? `${seasonPct.toFixed(1)}%` : '—'}</div><div className="text-[9px] font-bold uppercase tracking-wider text-[var(--muted)]">Season efficiency</div></div>
+        <div className="rounded-lg bg-[var(--surface2)]/50 py-2"><div className="font-display text-lg font-black tabular-nums">{avgLeft != null ? avgLeft.toFixed(1) : '—'}</div><div className="text-[9px] font-bold uppercase tracking-wider text-[var(--muted)]">Pts left a week</div></div>
+        <div className="rounded-lg bg-[var(--surface2)]/50 py-2"><div className="font-display text-lg font-black tabular-nums">{perfectWeeks}</div><div className="text-[9px] font-bold uppercase tracking-wider text-[var(--muted)]">Perfect lineups</div></div>
+      </div>
+      {misses.length > 0 && (
+        <div className="mt-3">
+          <div className="text-[10px] font-bold uppercase tracking-[0.16em] text-[var(--muted)]">Biggest sit/start misses</div>
+          <ul className="mt-1 divide-y divide-[var(--border)]/60 text-xs">
+            {misses.map(m => (
+              <li key={`${m.week}-${m.benched.id}`} className="flex items-baseline justify-between gap-3 py-1.5">
+                <button type="button" onClick={() => onPick(m.week)} className="min-w-0 text-left hover:underline">
+                  <span className="font-bold text-[var(--text2)]">Wk {m.week}</span>{' '}
+                  <span className="text-[var(--text2)]">started</span> <b className="text-[var(--text)]">{m.started.name}</b> ({m.started.points.toFixed(1)}){' '}
+                  <span className="text-[var(--text2)]">over</span> <b className="text-[var(--text)]">{m.benched.name}</b> ({m.benched.points.toFixed(1)}) <span className="text-[var(--muted)]">· {m.pos}</span>
+                </button>
+                <span className="shrink-0 font-bold tabular-nums text-[var(--neg)]">−{m.gain.toFixed(1)}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </ChartCard>
   );
 }
@@ -488,24 +554,30 @@ const n0 = (v) => (v == null ? '—' : Math.round(v).toLocaleString());
 const n1 = (v) => (v == null ? '—' : v.toFixed(1));
 const dash = (v, f = n0) => (v ? f(v) : <span className="text-[var(--muted)]/60">—</span>);
 
-// One stat on the team sheet, NFL-style: the big number, a label, and a per-game or rate line.
-function StatChip({ label, value, sub }) {
+// One stat on the team sheet, NFL-style: the big number, a label, a per-game or rate line, and where
+// it ranks among all teams and in your conference (green top third, red bottom third).
+function StatChip({ label, value, sub, rank, conf }) {
+  const third = rank ? Math.ceil(rank.overallOf / 3) : 0;
+  const tone = !rank ? '' : rank.overall <= third ? 'text-[var(--pos)]' : rank.overall > rank.overallOf - third ? 'text-[var(--neg)]' : 'text-[var(--muted)]';
   return (
     <div className="rounded-lg border border-[var(--border)]/70 bg-[var(--surface2)]/40 px-3 py-2">
-      <div className="text-[9px] font-bold uppercase tracking-[0.16em] text-[var(--muted)]">{label}</div>
+      <div className="text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--muted)]">{label}</div>
       <div className="font-display text-xl font-black tabular-nums leading-tight text-[var(--text)]">{value}</div>
-      {sub && <div className="text-[10px] text-[var(--text2)]">{sub}</div>}
+      {sub && <div className="text-[11px] text-[var(--text2)]">{sub}</div>}
+      {rank && <div className={`mt-0.5 text-[11px] font-bold tabular-nums ${tone}`} title="1 is best. Stats where fewer is better, like turnovers and points allowed, are ranked that way.">#{rank.conf} in {conf} · #{rank.overall} of {rank.overallOf}</div>}
     </div>
   );
 }
 
-function TeamStatSheet({ stats }) {
+function TeamStatSheet({ stats, ranks, conf }) {
   const g = stats.games;
   const per = (v) => `${(v / g).toFixed(1)} per game`;
   const o = stats.offense, d = stats.defense, k = stats.kicking;
+  // Wraps StatChip so each chip looks up its own rank by "group.key".
+  const chip = (rk, props) => <StatChip {...props} rank={ranks?.[rk]} conf={conf} />;
   const group = (title, children) => (
     <div>
-      <div className="mb-1.5 text-[10px] font-bold uppercase tracking-[0.2em] text-[var(--text2)]">{title}</div>
+      <div className={`mb-1.5 ${KICKER}`}>{title}</div>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">{children}</div>
     </div>
   );
@@ -513,43 +585,46 @@ function TeamStatSheet({ stats }) {
     <div className={`${CARD} space-y-4`}>
       {group('Offense', (
         <>
-          <StatChip label="Total yards" value={n0(o.totalYards)} sub={per(o.totalYards)} />
-          <StatChip label="Passing yards" value={n0(o.passYd)} sub={per(o.passYd)} />
-          <StatChip label="Rushing yards" value={n0(o.rushYd)} sub={per(o.rushYd)} />
-          <StatChip label="Receiving yards" value={n0(o.recYd)} sub={per(o.recYd)} />
-          <StatChip label="Touchdowns" value={n0(o.touchdowns + 0)} sub={`${n0(o.passTd)} pass · ${n0(o.rushTd)} rush · ${n0(o.recTd)} rec`} />
-          <StatChip label="First downs" value={n0(o.firstDowns)} sub={per(o.firstDowns)} />
-          <StatChip label="Completion %" value={o.compPct != null ? `${o.compPct.toFixed(1)}%` : '—'} sub={`${n0(o.cmp)} of ${n0(o.passAtt)}`} />
-          <StatChip label="Yards / attempt" value={n1(o.yPerAtt)} sub="passing" />
-          <StatChip label="Yards / carry" value={n1(o.yPerCarry)} sub={`${n0(o.rushAtt)} carries`} />
-          <StatChip label="Yards / catch" value={n1(o.yPerRec)} sub={`${n0(o.recs)} of ${n0(o.targets)} targets`} />
-          <StatChip label="Turnovers" value={n0(o.turnovers)} sub={`${n0(o.interceptions)} INT · ${n0(o.fumblesLost)} fumbles lost`} />
-          <StatChip label="Sacks taken" value={n0(o.sacksTaken)} sub={per(o.sacksTaken)} />
-          <StatChip label="Longest pass" value={n0(o.longPass)} sub="yards" />
-          <StatChip label="Longest run" value={n0(o.longRush)} sub="yards" />
-          <StatChip label="Longest catch" value={n0(o.longRec)} sub="yards" />
+          {chip('offense.totalYards', { label: 'Total yards', value: n0(o.totalYards), sub: per(o.totalYards) })}
+          {chip('offense.passYd', { label: 'Passing yards', value: n0(o.passYd), sub: per(o.passYd) })}
+          {chip('offense.rushYd', { label: 'Rushing yards', value: n0(o.rushYd), sub: per(o.rushYd) })}
+          {chip('offense.recYd', { label: 'Receiving yards', value: n0(o.recYd), sub: per(o.recYd) })}
+          {chip('offense.touchdowns', { label: 'Touchdowns', value: n0(o.touchdowns), sub: `${n0(o.passTd)} pass · ${n0(o.rushTd)} rush · ${n0(o.recTd)} rec` })}
+          {chip('offense.firstDowns', { label: 'First downs', value: n0(o.firstDowns), sub: per(o.firstDowns) })}
+          {chip('offense.compPct', { label: 'Completion %', value: o.compPct != null ? `${o.compPct.toFixed(1)}%` : '—', sub: `${n0(o.cmp)} of ${n0(o.passAtt)}` })}
+          {chip('offense.yPerAtt', { label: 'Yards / attempt', value: n1(o.yPerAtt), sub: 'passing' })}
+          {chip('offense.yPerCarry', { label: 'Yards / carry', value: n1(o.yPerCarry), sub: `${n0(o.rushAtt)} carries` })}
+          {chip('offense.yPerRec', { label: 'Yards / catch', value: n1(o.yPerRec), sub: `${n0(o.recs)} of ${n0(o.targets)} targets` })}
+          {chip('offense.turnovers', { label: 'Turnovers', value: n0(o.turnovers), sub: `${n0(o.interceptions)} INT · ${n0(o.fumblesLost)} fumbles lost` })}
+          {chip('offense.sacksTaken', { label: 'Sacks taken', value: n0(o.sacksTaken), sub: per(o.sacksTaken) })}
+          {chip('offense.longPass', { label: 'Longest pass', value: n0(o.longPass), sub: 'yards' })}
+          {chip('offense.longRush', { label: 'Longest run', value: n0(o.longRush), sub: 'yards' })}
+          {chip('offense.longRec', { label: 'Longest catch', value: n0(o.longRec), sub: 'yards' })}
         </>
       ))}
       {d.games > 0 && group('Defense', (
         <>
-          <StatChip label="Sacks" value={n0(d.sacks)} sub={`${(d.sacks / d.games).toFixed(1)} per game`} />
-          <StatChip label="Interceptions" value={n0(d.interceptions)} />
-          <StatChip label="Forced fumbles" value={n0(d.forcedFumbles)} />
-          <StatChip label="Fumble recoveries" value={n0(d.fumbleRecoveries)} />
-          <StatChip label="Takeaways" value={n0(d.interceptions + d.fumbleRecoveries)} sub="INT + recoveries" />
-          <StatChip label="Defense & special teams TDs" value={n0(d.touchdowns)} sub={d.safeties ? `${d.safeties} safet${d.safeties === 1 ? 'y' : 'ies'}` : null} />
-          <StatChip label="Points allowed" value={n1(d.ptsAllowedPerGame)} sub="per game" />
-          <StatChip label="Yards allowed" value={n0(d.ydsAllowedPerGame)} sub="per game" />
+          {chip('defense.sacks', { label: 'Sacks', value: n0(d.sacks), sub: `${(d.sacks / d.games).toFixed(1)} per game` })}
+          {chip('defense.interceptions', { label: 'Interceptions', value: n0(d.interceptions) })}
+          {chip('defense.forcedFumbles', { label: 'Forced fumbles', value: n0(d.forcedFumbles) })}
+          {chip('defense.fumbleRecoveries', { label: 'Fumble recoveries', value: n0(d.fumbleRecoveries) })}
+          {chip('defense.takeaways', { label: 'Takeaways', value: n0(d.interceptions + d.fumbleRecoveries), sub: 'INT + recoveries' })}
+          {chip('defense.touchdowns', { label: 'Defense & special teams TDs', value: n0(d.touchdowns), sub: d.safeties ? `${d.safeties} safet${d.safeties === 1 ? 'y' : 'ies'}` : null })}
+          {chip('defense.ptsAllowedPerGame', { label: 'Real points allowed', value: n1(d.ptsAllowedPerGame), sub: 'per game (NFL points)' })}
+          {chip('defense.ydsAllowedPerGame', { label: 'Yards allowed', value: n0(d.ydsAllowedPerGame), sub: 'per game' })}
         </>
       ))}
       {k.fga > 0 && group('Kicking', (
         <>
-          <StatChip label="Field goals" value={`${n0(k.fgm)}/${n0(k.fga)}`} sub={k.fgPct != null ? `${k.fgPct.toFixed(1)}%` : null} />
-          <StatChip label="Longest FG" value={n0(k.longFg)} sub="yards" />
-          <StatChip label="Extra points" value={`${n0(k.xpm)}/${n0(k.xpa)}`} />
+          {chip('kicking.fgm', { label: 'Field goals', value: `${n0(k.fgm)}/${n0(k.fga)}`, sub: k.fgPct != null ? `${k.fgPct.toFixed(1)}%` : null })}
+          {chip('kicking.longFg', { label: 'Longest FG', value: n0(k.longFg), sub: 'yards' })}
+          {chip('kicking.xpm', { label: 'Extra points', value: `${n0(k.xpm)}/${n0(k.xpa)}` })}
         </>
       ))}
-      <p className="text-[11px] text-[var(--muted)]">{g} week{g === 1 ? '' : 's'} of lineups. Only the weeks each player was in your starting lineup count, and a player's stats before or after he was on your roster don't.</p>
+      <div className="space-y-1 text-[11px] text-[var(--muted)]">
+        <p><span className="font-bold text-[var(--text2)]">Ranks:</span> #1 is best, among all teams and within your conference. Stats where fewer is better, like turnovers, sacks taken and points allowed, are ranked that way. <span className="font-bold text-[var(--pos)]">Green</span> is the top third, <span className="font-bold text-[var(--neg)]">red</span> the bottom third.</p>
+        <p>{g} week{g === 1 ? '' : 's'} of lineups. Only the weeks each player was in a starting lineup count, and a player's stats before or after he was on that roster don't.</p>
+      </div>
     </div>
   );
 }
@@ -557,28 +632,48 @@ function TeamStatSheet({ stats }) {
 // One grid for every offensive starter: grouped column headers (passing / rushing / receiving),
 // players grouped by position with a subtotal per position, and a team total. Click a column header
 // to sort the players within each position.
-const GRID_COLUMNS = [
-  { key: 'gs', label: 'GS', title: 'Games started for you', get: r => r.gs, fmt: v => v },
-  { key: 'points', label: 'Pts', title: 'Fantasy points in those starts', get: r => r.points, fmt: n1 },
-  { group: 'Passing', key: 'pass_cmp', label: 'Cmp', get: r => r.sums.pass_cmp, fmt: n0 },
-  { group: 'Passing', key: 'pass_att', label: 'Att', get: r => r.sums.pass_att, fmt: n0 },
-  { group: 'Passing', key: 'pass_yd', label: 'Yds', get: r => r.sums.pass_yd, fmt: n0 },
-  { group: 'Passing', key: 'pass_td', label: 'TD', get: r => r.sums.pass_td, fmt: n0 },
-  { group: 'Passing', key: 'pass_int', label: 'INT', get: r => r.sums.pass_int, fmt: n0 },
-  { group: 'Rushing', key: 'rush_att', label: 'Att', get: r => r.sums.rush_att, fmt: n0 },
-  { group: 'Rushing', key: 'rush_yd', label: 'Yds', get: r => r.sums.rush_yd, fmt: n0 },
-  { group: 'Rushing', key: 'rush_td', label: 'TD', get: r => r.sums.rush_td, fmt: n0 },
-  { group: 'Receiving', key: 'rec_tgt', label: 'Tgt', get: r => r.sums.rec_tgt, fmt: n0 },
-  { group: 'Receiving', key: 'rec', label: 'Rec', get: r => r.sums.rec, fmt: n0 },
-  { group: 'Receiving', key: 'rec_yd', label: 'Yds', get: r => r.sums.rec_yd, fmt: n0 },
-  { group: 'Receiving', key: 'rec_td', label: 'TD', get: r => r.sums.rec_td, fmt: n0 },
-  { group: 'Ball security', key: 'fum_lost', label: 'Fum lost', get: r => r.sums.fum_lost, fmt: n0 }
-];
+// Columns come from the league's scoring: a stat column shows only if the league scores it. Attempts,
+// completions and targets are always shown as context.
+const FANTASY_TITLE = 'Fantasy points under your league scoring, not real NFL points';
+function buildGridColumns(w) {
+  const cols = [
+    { key: 'gs', label: 'GS', title: 'Games started for you', get: r => r.gs, fmt: v => v },
+    { key: 'points', label: 'Fantasy pts', title: `${FANTASY_TITLE}, in the weeks he started for you`, get: r => r.points, fmt: n1, wide: true },
+    { key: 'avg', label: 'Fantasy pts / start', title: 'Fantasy points per start (not real NFL points)', get: r => (r.gs ? r.points / r.gs : 0), fmt: n1, avg: true, wide: true }
+  ];
+  // scored = the scoring key that must carry a weight for the column to show (none = context column).
+  const add = (group, key, label, title, scored) => {
+    if (scored && !w[scored]) return;
+    cols.push({ group, key, label, title, get: r => r.sums[key], fmt: n0 });
+  };
+  add('Passing', 'pass_cmp', 'Cmp', 'Completions (context)');
+  add('Passing', 'pass_att', 'Att', 'Pass attempts (context)');
+  add('Passing', 'pass_yd', 'Yds', 'Passing yards', 'pass_yd');
+  add('Passing', 'pass_td', 'TD', 'Passing touchdowns', 'pass_td');
+  add('Passing', 'pass_int', 'INT', 'Interceptions thrown', 'pass_int');
+  add('Passing', 'pass_2pt', '2PT', 'Two-point conversion passes', 'pass_2pt');
+  add('Rushing', 'rush_att', 'Att', 'Carries (context)');
+  add('Rushing', 'rush_yd', 'Yds', 'Rushing yards', 'rush_yd');
+  add('Rushing', 'rush_td', 'TD', 'Rushing touchdowns', 'rush_td');
+  add('Rushing', 'rush_2pt', '2PT', 'Two-point conversion runs', 'rush_2pt');
+  add('Receiving', 'rec_tgt', 'Tgt', 'Targets (context)');
+  add('Receiving', 'rec', 'Rec', 'Receptions', 'rec');
+  add('Receiving', 'rec_yd', 'Yds', 'Receiving yards', 'rec_yd');
+  add('Receiving', 'rec_td', 'TD', 'Receiving touchdowns', 'rec_td');
+  add('Receiving', 'rec_2pt', '2PT', 'Two-point conversion catches', 'rec_2pt');
+  add('Ball security', 'fum_lost', 'Fum lost', 'Fumbles lost', 'fum_lost');
+  add('Ball security', 'fum_rec_td', 'Fum rec TD', 'Fumble-recovery touchdowns', 'fum_rec_td');
+  return cols;
+}
 
-function StarterStatGrid({ grid }) {
+function StarterStatGrid({ grid, weights }) {
   const [sortKey, setSortKey] = useState('points');
+  const GRID_COLUMNS = useMemo(() => buildGridColumns(weights || {}), [weights]);
   const col = GRID_COLUMNS.find(c => c.key === sortKey) || GRID_COLUMNS[1];
-  const total = (rows, c) => rows.reduce((s, r) => s + (c.get(r) || 0), 0);
+  // Column totals; the Avg column is points per start across the rows, not a sum of averages.
+  const total = (rows, c) => (c.avg
+    ? (rows.reduce((s, r) => s + r.gs, 0) ? rows.reduce((s, r) => s + r.points, 0) / rows.reduce((s, r) => s + r.gs, 0) : 0)
+    : rows.reduce((s, r) => s + (c.get(r) || 0), 0));
   const allRows = grid.flatMap(g => g.rows);
   const groups = GRID_COLUMNS.reduce((acc, c) => {
     const name = c.group || '';
@@ -586,18 +681,20 @@ function StarterStatGrid({ grid }) {
     if (last && last.name === name) last.span += 1; else acc.push({ name, span: 1 });
     return acc;
   }, []);
-  const cell = (c, r) => <td key={c.key} className={`text-right tabular-nums ${c.key === sortKey ? 'bg-[var(--surface2)]/40 font-semibold' : ''}`}>{c.key === 'gs' || c.key === 'points' ? c.fmt(c.get(r)) : dash(c.get(r), c.fmt)}</td>;
+  const cell = (c, r) => <td key={c.key} className={`text-right tabular-nums ${c.key === sortKey ? 'bg-[var(--surface2)]/40 font-semibold' : ''}`}>{c.key === 'gs' || c.key === 'points' || c.avg ? c.fmt(c.get(r)) : dash(c.get(r), c.fmt)}</td>;
+  // The wrapper scrolls (up to 75% of the screen height) so the header and totals row stay pinned
+  // while you scroll through every starter.
   return (
-    <div className="overflow-x-auto rounded-xl border border-[var(--border)] bg-[var(--surface)] shadow-sm">
-      <table className="w-full text-sm [&_td]:px-2.5 [&_td]:py-1.5 [&_th]:px-2.5 [&_th]:py-1.5">
-        <thead className="bg-[var(--surface2)] text-[11px] uppercase text-[var(--text2)]">
+    <div className="max-h-[75vh] overflow-auto rounded-xl border border-[var(--border)] bg-[var(--surface)] shadow-sm">
+      <table className="w-full min-w-[64rem] text-sm [&_td]:px-2.5 [&_td]:py-1.5 [&_th]:px-2.5 [&_th]:py-1.5">
+        <thead className="sticky top-0 z-20 bg-[var(--surface2)] text-[11px] uppercase text-[var(--text2)] shadow-[0_1px_0_var(--border)]">
           <tr className="border-b border-[var(--border)]/60">
             <th rowSpan={2} className="text-left align-bottom">Player</th>
             {groups.map((g, i) => <th key={i} colSpan={g.span} className={`text-center text-[10px] tracking-wider ${g.name ? 'border-l border-[var(--border)]/60' : ''}`}>{g.name}</th>)}
           </tr>
           <tr>
             {GRID_COLUMNS.map(c => (
-              <th key={c.key} className={`text-right ${c.group && GRID_COLUMNS.find(x => x.group === c.group) === c ? 'border-l border-[var(--border)]/60' : ''}`} title={c.title}>
+              <th key={c.key} className={`text-right ${c.wide ? 'min-w-[4.5rem] whitespace-normal leading-tight' : ''} ${c.group && GRID_COLUMNS.find(x => x.group === c.group) === c ? 'border-l border-[var(--border)]/60' : ''}`} title={c.title}>
                 <button type="button" onClick={() => setSortKey(c.key)} className={`font-semibold hover:text-[var(--text)] ${c.key === sortKey ? 'text-[var(--text)]' : ''}`}>
                   {c.label}{c.key === sortKey && ' ▼'}
                 </button>
@@ -630,9 +727,9 @@ function StarterStatGrid({ grid }) {
             );
           })}
         </tbody>
-        <tfoot>
-          <tr className="border-t-2 border-[var(--border2)] bg-[var(--surface2)]/60 font-bold">
-            <td className="text-[11px] uppercase tracking-wider">All starters</td>
+        <tfoot className="sticky bottom-0 z-10 bg-[var(--surface2)] shadow-[0_-1px_0_var(--border2)]">
+          <tr className="font-bold">
+            <td className="text-[11px] uppercase tracking-wider">All QB / RB / WR / TE</td>
             {GRID_COLUMNS.map(c => <td key={c.key} className="text-right tabular-nums">{c.key === 'gs' ? '' : (total(allRows, c) ? c.fmt(total(allRows, c)) : '—')}</td>)}
           </tr>
         </tfoot>
@@ -641,95 +738,278 @@ function StarterStatGrid({ grid }) {
   );
 }
 
-function SpecialTeamsGrid({ rows }) {
+// Kickers and team defenses each get their own table, with the columns that matter for them.
+const SIMPLE_TABLE = 'w-full min-w-[34rem] text-sm [&_td]:px-2.5 [&_td]:py-1.5 [&_th]:px-2.5 [&_th]:py-1.5';
+const SIMPLE_HEAD = 'bg-[var(--surface2)] text-[11px] uppercase text-[var(--text2)]';
+const avgPts = (r) => (r.gs ? r.points / r.gs : 0);
+const num = 'text-right tabular-nums';
+
+const FG_BUCKETS = [['fgm_0_19', '0-19'], ['fgm_20_29', '20-29'], ['fgm_30_39', '30-39'], ['fgm_40_49', '40-49'], ['fgm_50_59', '50-59'], ['fgm_60p', '60+']];
+const PA_BUCKETS = [['pts_allow_0', '0'], ['pts_allow_1_6', '1-6'], ['pts_allow_7_13', '7-13'], ['pts_allow_14_20', '14-20'], ['pts_allow_21_27', '21-27'], ['pts_allow_28_34', '28-34'], ['pts_allow_35p', '35+']];
+const FP_TITLE = 'Fantasy points under your league scoring, not real NFL points';
+
+function KickerTable({ rows, weights = {} }) {
   if (!rows.length) return null;
-  const isK = (r) => r.pos === 'K';
+  const sum = (k) => rows.reduce((s, r) => s + (r.sums[k] || 0), 0);
+  const buckets = FG_BUCKETS.filter(([k]) => weights[k]);
+  const extra = [['fgmiss', 'FG missed', 'Field goals missed'], ['xpm', 'XP made', 'Extra points made'], ['xpmiss', 'XP missed', 'Extra points missed']].filter(([k]) => weights[k]);
+  const hs = 'text-right';
   return (
     <div className="overflow-x-auto rounded-xl border border-[var(--border)] bg-[var(--surface)] shadow-sm">
-      <table className="w-full text-sm [&_td]:px-2.5 [&_td]:py-1.5 [&_th]:px-2.5 [&_th]:py-1.5">
-        <thead className="bg-[var(--surface2)] text-[11px] uppercase text-[var(--text2)]">
+      <table className={`${SIMPLE_TABLE} min-w-[52rem]`}>
+        <thead className={SIMPLE_HEAD}>
           <tr>
-            <th className="text-left">Kickers &amp; defenses</th><th className="text-right">GS</th><th className="text-right">Pts</th>
-            <th className="text-right">FG</th><th className="text-right">Long</th><th className="text-right">XP</th>
-            <th className="text-right">Sacks</th><th className="text-right">INT</th><th className="text-right">FF</th><th className="text-right">FR</th><th className="text-right">TD</th><th className="text-right">Pts allowed / g</th>
+            <th className="text-left" rowSpan={2}>Kickers</th><th className={hs} rowSpan={2}>GS</th>
+            <th className={`${hs} min-w-[4.5rem] whitespace-normal leading-tight`} rowSpan={2} title={FP_TITLE}>Fantasy pts</th>
+            <th className={`${hs} min-w-[4.5rem] whitespace-normal leading-tight`} rowSpan={2} title="Fantasy points per start (not real NFL points)">Fantasy pts / start</th>
+            {buckets.length > 0 && <th colSpan={buckets.length} className="border-l border-[var(--border)]/60 text-center text-[10px] tracking-wider" title="Field goals made, by distance in yards">FG made, by yards</th>}
+            {extra.length > 0 && <th colSpan={extra.length} className="border-l border-[var(--border)]/60 text-center text-[10px] tracking-wider">Misses and PATs</th>}
+            <th colSpan={3} className="border-l border-[var(--border)]/60 text-center text-[10px] tracking-wider">Context</th>
+          </tr>
+          <tr>
+            {buckets.map(([k, l], i) => <th key={k} className={`${hs} ${i === 0 ? 'border-l border-[var(--border)]/60' : ''}`} title={`Field goals made from ${l} yards`}>{l}</th>)}
+            {extra.map(([k, l, t], i) => <th key={k} className={`${hs} ${i === 0 ? 'border-l border-[var(--border)]/60' : ''}`} title={t}>{l}</th>)}
+            <th className={`${hs} border-l border-[var(--border)]/60`} title="Field goals made / attempted">FG</th><th className={hs}>FG %</th><th className={hs} title="Longest field goal">Long</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-[var(--border)]/50">
           {rows.map(r => (
             <tr key={r.id}>
-              <td><PlayerNameButton playerId={r.id} name={r.name} position={r.pos} className="font-semibold text-[var(--text)]" /> <span className="ml-1 text-[10px] font-semibold text-[var(--muted)]">{r.pos}</span></td>
-              <td className="text-right tabular-nums">{r.gs}</td>
-              <td className="text-right tabular-nums">{n1(r.points)}</td>
-              <td className="text-right tabular-nums">{isK(r) ? `${n0(r.sums.fgm || 0)}/${n0(r.sums.fga || 0)}` : '—'}</td>
-              <td className="text-right tabular-nums">{isK(r) ? dash(r.maxes.fgm_lng) : '—'}</td>
-              <td className="text-right tabular-nums">{isK(r) ? `${n0(r.sums.xpm || 0)}/${n0(r.sums.xpa || 0)}` : '—'}</td>
-              {['sack', 'int', 'ff', 'fum_rec'].map(k => <td key={k} className="text-right tabular-nums">{isK(r) ? '—' : dash(r.sums[k])}</td>)}
-              <td className="text-right tabular-nums">{isK(r) ? '—' : dash((r.sums.def_td || 0) + (r.sums.def_st_td || 0))}</td>
-              <td className="text-right tabular-nums">{isK(r) || !r.played ? '—' : n1((r.sums.pts_allow || 0) / r.played)}</td>
+              <td className="min-w-[11rem]"><PlayerNameButton playerId={r.id} name={r.name} position={r.pos} className="font-semibold text-[var(--text)]" /> <span className="ml-1 text-[10px] font-semibold text-[var(--muted)]">{r.team}</span></td>
+              <td className={num}>{r.gs}</td>
+              <td className={num}>{n1(r.points)}</td>
+              <td className={num}>{n1(avgPts(r))}</td>
+              {buckets.map(([k], i) => <td key={k} className={`${num} ${i === 0 ? 'border-l border-[var(--border)]/60' : ''}`}>{dash(r.sums[k])}</td>)}
+              {extra.map(([k], i) => <td key={k} className={`${num} ${i === 0 ? 'border-l border-[var(--border)]/60' : ''}`}>{dash(r.sums[k])}</td>)}
+              <td className={`${num} border-l border-[var(--border)]/60`}>{n0(r.sums.fgm || 0)}/{n0(r.sums.fga || 0)}</td>
+              <td className={num}>{r.sums.fga ? `${((r.sums.fgm || 0) / r.sums.fga * 100).toFixed(1)}%` : '—'}</td>
+              <td className={num}>{dash(r.maxes.fgm_lng)}</td>
             </tr>
           ))}
         </tbody>
+        {rows.length > 1 && (
+          <tfoot className="bg-[var(--surface2)] font-bold">
+            <tr className="border-t-2 border-[var(--border2)]">
+              <td className="text-[11px] uppercase tracking-wider">All kickers</td>
+              <td className={num}>{rows.reduce((s, r) => s + r.gs, 0)}</td>
+              <td className={num}>{n1(rows.reduce((s, r) => s + r.points, 0))}</td>
+              <td className={num}>{n1(rows.reduce((s, r) => s + r.points, 0) / Math.max(1, rows.reduce((s, r) => s + r.gs, 0)))}</td>
+              {buckets.map(([k], i) => <td key={k} className={`${num} ${i === 0 ? 'border-l border-[var(--border)]/60' : ''}`}>{dash(sum(k))}</td>)}
+              {extra.map(([k], i) => <td key={k} className={`${num} ${i === 0 ? 'border-l border-[var(--border)]/60' : ''}`}>{dash(sum(k))}</td>)}
+              <td className={`${num} border-l border-[var(--border)]/60`}>{n0(sum('fgm'))}/{n0(sum('fga'))}</td>
+              <td className={num}>{sum('fga') ? `${(sum('fgm') / sum('fga') * 100).toFixed(1)}%` : '—'}</td>
+              <td className={num}>{dash(Math.max(...rows.map(r => r.maxes.fgm_lng || 0)))}</td>
+            </tr>
+          </tfoot>
+        )}
       </table>
     </div>
   );
 }
 
-const SORTS = {
-  recent: { label: 'Newest', cmp: (a, b) => b.created - a.created },
-  faab: { label: 'Most FAAB', cmp: (a, b) => b.bid - a.bid || b.created - a.created },
-  points: { label: 'Most points', cmp: (a, b) => b.points - a.points || b.created - a.created },
-  week: { label: 'By week', cmp: (a, b) => a.week - b.week || b.created - a.created }
-};
-
-// Every add and drop as its own bar row, in the same style as the player lists. Adds show what the
-// player scored in your lineup (and the FAAB you bid); drops show what he scored for other teams.
-function WaiverLog({ log }) {
-  const [sort, setSort] = useState('recent');
-  const [kind, setKind] = useState('all');
-  const items = useMemo(() => log.flatMap(m => [
-    ...m.adds.map(p => ({ ...p, kind: 'add', week: m.week, created: m.created, bid: p.bid, type: m.type, key: `${m.id}-a-${p.id}` })),
-    ...m.drops.map(p => ({ ...p, kind: 'drop', week: m.week, created: m.created, bid: 0, type: m.type, key: `${m.id}-d-${p.id}` }))
-  ]).filter(i => kind === 'all' || i.kind === kind).sort(SORTS[sort].cmp), [log, sort, kind]);
-  const max = Math.max(1, ...items.map(i => i.points));
-  const pill = (active) => `rounded-full border px-3 py-1 text-xs font-bold transition-colors ${active ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-text)]' : 'border-[var(--border2)] bg-[var(--surface)] text-[var(--text2)] hover:text-[var(--text)]'}`;
+function DefenseTable({ rows, weights = {} }) {
+  if (!rows.length) return null;
+  const sum = (k) => rows.reduce((s, r) => s + (r.sums[k] || 0), 0);
+  const played = rows.reduce((s, r) => s + r.played, 0);
+  // Stat columns the league scores; each can roll up several feed keys (defense + special teams versions).
+  const totalOf = (r, keys) => keys.reduce((s, k) => s + (r.sums[k] || 0), 0);
+  const cols = [
+    ['Sacks', ['sack'], 'Sacks'], ['INT', ['int'], 'Interceptions'], ['FF', ['ff', 'st_ff', 'def_st_ff'], 'Forced fumbles'],
+    ['FR', ['fum_rec', 'def_st_fum_rec', 'st_fum_rec'], 'Fumble recoveries'], ['TD', ['def_td', 'def_st_td', 'st_td'], 'Defensive and special teams touchdowns'],
+    ['Safe', ['safe'], 'Safeties'], ['Blk', ['blk_kick'], 'Blocked kicks']
+  ].map(([label, keys, title]) => ({ label, keys: keys.filter(k => weights[k]), title })).filter(c => c.keys.length);
+  const brackets = PA_BUCKETS.filter(([k]) => weights[k]);
+  const hs = 'text-right';
+  const bl = 'border-l border-[var(--border)]/60';
   return (
-    <div className={CARD}>
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Show">
-          {[['all', 'All'], ['add', 'Adds'], ['drop', 'Drops']].map(([k, l]) => <button key={k} type="button" aria-pressed={kind === k} onClick={() => setKind(k)} className={pill(kind === k)}>{l}</button>)}
-        </div>
-        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Sort by">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--muted)]">Sort</span>
-          {Object.entries(SORTS).map(([k, s]) => <button key={k} type="button" aria-pressed={sort === k} onClick={() => setSort(k)} className={pill(sort === k)}>{s.label}</button>)}
-        </div>
+    <div className="overflow-x-auto rounded-xl border border-[var(--border)] bg-[var(--surface)] shadow-sm">
+      <table className={`${SIMPLE_TABLE} min-w-[56rem]`}>
+        <thead className={SIMPLE_HEAD}>
+          <tr>
+            <th className="text-left" rowSpan={2}>Defenses</th><th className={hs} rowSpan={2}>GS</th>
+            <th className={`${hs} min-w-[4.5rem] whitespace-normal leading-tight`} rowSpan={2} title={FP_TITLE}>Fantasy pts</th>
+            <th className={`${hs} min-w-[4.5rem] whitespace-normal leading-tight`} rowSpan={2} title="Fantasy points per start (not real NFL points)">Fantasy pts / start</th>
+            {cols.length > 0 && <th colSpan={cols.length} className={`${bl} text-center text-[10px] tracking-wider`}>Big plays</th>}
+            {brackets.length > 0 && <th colSpan={brackets.length} className={`${bl} text-center text-[10px] tracking-wider`} title="How many games the defense landed in each real points-allowed bracket">Games by points allowed</th>}
+            <th colSpan={2} className={`${bl} text-center text-[10px] tracking-wider`}>Context</th>
+          </tr>
+          <tr>
+            {cols.map((c, i) => <th key={c.label} className={`${hs} ${i === 0 ? bl : ''}`} title={c.title}>{c.label}</th>)}
+            {brackets.map(([k, l], i) => <th key={k} className={`${hs} ${i === 0 ? bl : ''}`} title={`Games where the defense allowed ${l} real points`}>{l}</th>)}
+            <th className={`${hs} ${bl}`} title="Real NFL points allowed per game">Pts allowed / g</th><th className={hs} title="Yards allowed per game">Yds allowed / g</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-[var(--border)]/50">
+          {rows.map(r => (
+            <tr key={r.id}>
+              <td className="min-w-[11rem]"><PlayerNameButton playerId={r.id} name={r.name} position={r.pos} className="font-semibold text-[var(--text)]" /></td>
+              <td className={num}>{r.gs}</td>
+              <td className={num}>{n1(r.points)}</td>
+              <td className={num}>{n1(avgPts(r))}</td>
+              {cols.map((c, i) => <td key={c.label} className={`${num} ${i === 0 ? bl : ''}`}>{dash(totalOf(r, c.keys))}</td>)}
+              {brackets.map(([k], i) => <td key={k} className={`${num} ${i === 0 ? bl : ''}`}>{dash(r.sums[k])}</td>)}
+              <td className={`${num} ${bl}`}>{r.played ? n1((r.sums.pts_allow || 0) / r.played) : '—'}</td>
+              <td className={num}>{r.played ? n0((r.sums.yds_allow || 0) / r.played) : '—'}</td>
+            </tr>
+          ))}
+        </tbody>
+        {rows.length > 1 && (
+          <tfoot className="bg-[var(--surface2)] font-bold">
+            <tr className="border-t-2 border-[var(--border2)]">
+              <td className="text-[11px] uppercase tracking-wider">All defenses</td>
+              <td className={num}>{rows.reduce((s, r) => s + r.gs, 0)}</td>
+              <td className={num}>{n1(rows.reduce((s, r) => s + r.points, 0))}</td>
+              <td className={num}>{n1(rows.reduce((s, r) => s + r.points, 0) / Math.max(1, rows.reduce((s, r) => s + r.gs, 0)))}</td>
+              {cols.map((c, i) => <td key={c.label} className={`${num} ${i === 0 ? bl : ''}`}>{n0(rows.reduce((s, r) => s + totalOf(r, c.keys), 0))}</td>)}
+              {brackets.map(([k], i) => <td key={k} className={`${num} ${i === 0 ? bl : ''}`}>{n0(sum(k))}</td>)}
+              <td className={`${num} ${bl}`}>{played ? n1(sum('pts_allow') / played) : '—'}</td>
+              <td className={num}>{played ? n0(sum('yds_allow') / played) : '—'}</td>
+            </tr>
+          </tfoot>
+        )}
+      </table>
+    </div>
+  );
+}
+
+// Where your fantasy points came from: each scoring category's stat total x the league's weight, as
+// sorted bars, with the category's rank among all teams and in your conference.
+function FantasyBreakdown({ stats, categories, weights, ranks, conf }) {
+  const b = stats.breakdown;
+  const rows = categories.map(c => ({ ...c, ...b.cats[c.id], rank: ranks?.[`cat.${c.id}`] }))
+    .filter(c => Math.abs(c.points) > 1e-9).sort((a, c) => c.points - a.points);
+  if (!rows.length) return null;
+  const maxAbs = Math.max(...rows.map(r => Math.abs(r.points)), 1);
+  const gap = b.actual - b.explained;
+  const wText = (c) => {
+    const ws = [...new Set(c.keys.map(k => weights[k]))];
+    return ws.length === 1 ? ` × ${ws[0]}` : '';
+  };
+  const cnt = (c) => (c.total >= 100 ? Math.round(c.total).toLocaleString() : (Math.round(c.total * 10) / 10).toLocaleString());
+  return (
+    <div className={`${CARD} space-y-3`}>
+      <div>
+        <div className="font-display text-sm font-black text-[var(--text)]">Where your fantasy points came from</div>
+        <p className="text-[11px] text-[var(--muted)]">Each bar is a stat total times your league's scoring weight, for the weeks those players started for you. Ranks are for fantasy points in that category: #1 is the most among all teams.</p>
       </div>
-      {items.length === 0 ? <p className="text-xs text-[var(--muted)]">No waiver or free-agent moves to show.</p> : (
-        <ol className="grid gap-x-8 gap-y-3 lg:grid-cols-2">
-          {items.map(i => (
-            <li key={i.key}>
-              <div className="flex items-baseline justify-between gap-2 text-sm">
-                <span className="min-w-0 truncate">
-                  <span className={`mr-1.5 text-[10px] font-black uppercase ${i.kind === 'add' ? 'text-[var(--pos)]' : 'text-[var(--neg)]'}`}>{i.kind === 'add' ? 'Add' : 'Drop'}</span>
-                  <PlayerNameButton playerId={i.id} name={i.name} position={i.pos} className="font-semibold text-[var(--text)]" />
+      <ul className="space-y-1.5">
+        {rows.map(r => {
+          const third = r.rank ? Math.ceil(r.rank.overallOf / 3) : 0;
+          const tone = !r.rank ? 'text-[var(--muted)]' : r.rank.overall <= third ? 'text-[var(--pos)]' : r.rank.overall > r.rank.overallOf - third ? 'text-[var(--neg)]' : 'text-[var(--muted)]';
+          const neg = r.points < 0;
+          return (
+            <li key={r.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 sm:grid-cols-[11rem_minmax(0,1fr)_5rem_9.5rem]">
+              <div className="order-1 min-w-0 text-xs font-semibold text-[var(--text)] sm:order-none sm:truncate" title={r.label}>{r.label}</div>
+              <div className="order-3 col-span-2 h-2 overflow-hidden rounded-full bg-[var(--surface2)] sm:order-none sm:col-span-1">
+                <div className="h-full rounded-full" style={{ width: `${Math.max(1.5, (Math.abs(r.points) / maxAbs) * 100)}%`, background: neg ? 'var(--neg)' : 'var(--accent)' }} />
+              </div>
+              <div className="order-2 text-right text-xs font-bold tabular-nums text-[var(--text)] sm:order-none" title={`${cnt(r)} counted${wText(r)} = ${r.points.toFixed(1)} fantasy points`}>
+                {r.points > 0 ? '+' : ''}{r.points.toFixed(1)}
+              </div>
+              <div className="order-4 col-span-2 flex items-center justify-between gap-2 sm:contents">
+                <span className="text-[10px] text-[var(--muted)] sm:hidden">{cnt(r)}{wText(r)}</span>
+                <span className={`text-right text-[11px] font-bold tabular-nums ${tone}`}>
+                  {r.rank ? `#${r.rank.conf} in ${conf} · #${r.rank.overall} of ${r.rank.overallOf}` : ''}
                 </span>
-                <span className="shrink-0 font-bold tabular-nums text-[var(--text)]">{i.points.toFixed(1)} <span className="text-[10px] font-semibold text-[var(--muted)]">pts</span></span>
-              </div>
-              <div className="flex justify-between gap-2 text-[10px] font-semibold text-[var(--muted)]">
-                <span>{posTeam(i)}</span>
-                <span>Week {i.week}{i.kind === 'add' ? (i.type === 'waiver' ? ` · $${i.bid} FAAB` : ' · free agent') : ''}</span>
-              </div>
-              <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-[var(--surface2)]">
-                <div className="h-full rounded-full" style={{ width: `${(i.points / max) * 100}%`, background: i.kind === 'add' ? 'var(--pos)' : 'var(--neg)' }} />
-              </div>
-              <div className="mt-0.5 text-[11px] text-[var(--muted)]">
-                {i.kind === 'add'
-                  ? (i.starts ? `${i.starts} start${i.starts === 1 ? '' : 's'} for you` : 'Never started for you')
-                  : (i.starts ? `${i.starts} start${i.starts === 1 ? '' : 's'} for other teams since` : 'Not started by anyone since')}
               </div>
             </li>
+          );
+        })}
+      </ul>
+      <p className="text-[11px] text-[var(--muted)]">
+        Categories add up to <span className="font-bold text-[var(--text2)]">{b.explained.toFixed(1)}</span> fantasy points; your starters' real fantasy total was <span className="font-bold text-[var(--text2)]">{b.actual.toFixed(1)}</span>
+        {Math.abs(gap) < 0.05 ? ', so every point is accounted for.' : <>, a gap of <span className="font-bold text-[var(--text2)]">{gap > 0 ? '+' : ''}{gap.toFixed(1)}</span>. That is scoring this breakdown doesn't cover (such as bonuses, stat corrections or weeks where a stat feed was missing).</>}
+        {' '}Hover a number to see the stat count behind it.
+      </p>
+    </div>
+  );
+}
+
+// Sortable columns for the waiver grid. Every sort falls back to newest first.
+const WAIVER_COLUMNS = [
+  { key: 'move', label: 'Move', get: i => i.kind },
+  { key: 'player', label: 'Player', get: i => i.name.toLowerCase() },
+  { key: 'week', label: 'Week', get: i => i.week, right: true },
+  { key: 'type', label: 'Type / FAAB', get: i => (i.kind === 'add' ? (i.type === 'waiver' ? i.bid : 0) : -1), right: true },
+  { key: 'points', label: 'Points', get: i => i.points, right: true },
+  { key: 'starts', label: 'Starts', get: i => i.starts, right: true },
+  { key: 'note', label: 'Note' }
+];
+
+// Every add and drop as a row in one sortable grid. Adds show what the player scored in your
+// lineup (and the FAAB you bid); drops show what he scored for other teams afterward.
+function WaiverLog({ log }) {
+  const [sortKey, setSortKey] = useState('week');
+  const [sortDir, setSortDir] = useState('desc');
+  const items = useMemo(() => {
+    const col = WAIVER_COLUMNS.find(c => c.key === sortKey);
+    const flat = log.flatMap(m => [
+      ...m.adds.map(p => ({ ...p, kind: 'add', week: m.week, created: m.created, bid: p.bid, type: m.type, key: `${m.id}-a-${p.id}` })),
+      ...m.drops.map(p => ({ ...p, kind: 'drop', week: m.week, created: m.created, bid: 0, type: m.type, key: `${m.id}-d-${p.id}` }))
+    ]);
+    return flat.sort((a, b) => {
+      const av = col.get(a), bv = col.get(b);
+      const cmp = typeof av === 'string' ? av.localeCompare(bv) : av - bv;
+      return (sortDir === 'asc' ? cmp : -cmp) || b.created - a.created;
+    });
+  }, [log, sortKey, sortDir]);
+  const max = Math.max(1, ...items.map(i => i.points));
+  const handleSort = (key) => {
+    if (key === sortKey) setSortDir(d => (d === 'asc' ? 'desc' : 'asc'));
+    else { setSortKey(key); setSortDir(key === 'player' || key === 'move' ? 'asc' : 'desc'); }
+  };
+  if (items.length === 0) return <p className={`${CARD} text-xs text-[var(--muted)]`}>No waiver or free-agent moves to show.</p>;
+  return (
+    <div className="overflow-x-auto rounded-xl border border-[var(--border)] bg-[var(--surface)] shadow-sm">
+      <table className="w-full min-w-[46rem] text-left text-sm [&_td]:px-3 [&_td]:py-2 [&_th]:px-3 [&_th]:py-2">
+        <thead className="bg-[var(--surface2)] text-[11px] uppercase text-[var(--text2)]">
+          <tr>
+            {WAIVER_COLUMNS.map(c => {
+              const active = c.key === sortKey;
+              return (
+                <th key={c.key} className={c.right ? 'text-right' : ''} aria-sort={active ? (sortDir === 'asc' ? 'ascending' : 'descending') : undefined}>
+                  {c.get ? (
+                    <button type="button" onClick={() => handleSort(c.key)} className={`font-semibold uppercase hover:text-[var(--text)] ${active ? 'text-[var(--text)]' : ''}`}>
+                      {c.label}<span className="ml-1 text-[10px]">{active ? (sortDir === 'desc' ? '▼' : '▲') : ''}</span>
+                    </button>
+                  ) : <span className="font-semibold">{c.label}</span>}
+                </th>
+              );
+            })}
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-[var(--border)]/70">
+          {items.map(i => (
+            <tr key={i.key}>
+              <td className="w-16">
+                <span className={`rounded-full px-2 py-0.5 text-[10px] font-black uppercase tracking-wider ${i.kind === 'add' ? 'bg-[var(--pos)]/15 text-[var(--pos)]' : 'bg-[var(--neg)]/15 text-[var(--neg)]'}`}>{i.kind === 'add' ? 'Add' : 'Drop'}</span>
+              </td>
+              <td className="min-w-[11rem]">
+                <PlayerNameButton playerId={i.id} name={i.name} position={i.pos} className="font-semibold text-[var(--text)]" />
+                <div className="text-[10px] font-semibold text-[var(--muted)]">{posTeam(i)}</div>
+              </td>
+              <td className="text-right font-bold tabular-nums text-[var(--text2)]">{i.week}</td>
+              <td className="whitespace-nowrap text-right tabular-nums text-[var(--text2)]">
+                {i.kind === 'drop' ? <span className="text-[var(--muted)]">—</span> : i.type === 'waiver' ? `$${i.bid} FAAB` : 'Free agent'}
+              </td>
+              <td className="w-44">
+                <div className="flex items-center justify-end gap-2">
+                  <div className="hidden h-1.5 w-20 overflow-hidden rounded-full bg-[var(--surface2)] sm:block">
+                    <div className="h-full rounded-full" style={{ width: `${(i.points / max) * 100}%`, background: i.kind === 'add' ? 'var(--pos)' : 'var(--neg)' }} />
+                  </div>
+                  <span className="w-12 text-right font-bold tabular-nums text-[var(--text)]">{i.points.toFixed(1)}</span>
+                </div>
+              </td>
+              <td className="text-right tabular-nums text-[var(--text2)]">{i.starts || <span className="text-[var(--muted)]">—</span>}</td>
+              <td className="whitespace-nowrap text-[11px] text-[var(--muted)]">
+                {i.kind === 'add'
+                  ? (i.starts ? 'In your lineup' : 'Never started for you')
+                  : (i.starts ? 'Started for other teams since' : 'Not started by anyone since')}
+              </td>
+            </tr>
           ))}
-        </ol>
-      )}
+        </tbody>
+      </table>
     </div>
   );
 }
@@ -763,7 +1043,14 @@ function DraftReview({ picks, summary }) {
             </div>
             <div className="text-xs">
               <div className={`font-bold ${NOW_STYLE[p.status]}`}>{p.status === 'kept' ? 'Still on your roster' : p.status === 'moved' ? `Now on ${who(p.now, p.conf)}` : 'Free agent now'}</div>
-              <div className="text-[11px] text-[var(--muted)]">{p.forMeStarts ? `${p.forMePoints.toFixed(0)} pts in ${p.forMeStarts} start${p.forMeStarts === 1 ? '' : 's'} for you` : 'Never started for you'}</div>
+              <div className="text-[11px] text-[var(--muted)]">{p.forMeStarts ? `${p.forMePoints.toFixed(0)} pts in ${p.forMeStarts} start${p.forMeStarts === 1 ? '' : 's'} for you (${p.perStart.toFixed(1)} a start)` : 'Never started for you'}</div>
+              {(p.outWeeks.length > 0 || p.limitedWeeks.length > 0) && (
+                <div className="text-[11px] font-semibold text-[var(--live)]" title="Weeks he did not play, or took under half his usual snaps, while on your roster">
+                  {p.outWeeks.length > 0 && `Out ${p.outWeeks.length} game${p.outWeeks.length === 1 ? '' : 's'} (wk ${p.outWeeks.join(', ')})`}
+                  {p.outWeeks.length > 0 && p.limitedWeeks.length > 0 && ' · '}
+                  {p.limitedWeeks.length > 0 && `Limited ${p.limitedWeeks.length} (wk ${p.limitedWeeks.join(', ')})`}
+                </div>
+              )}
             </div>
             <div>
               <div className="flex justify-between text-[11px] tabular-nums"><span className="text-[var(--muted)]">vs. slot</span><span className={`font-bold ${p.value >= 0 ? 'text-[var(--pos)]' : 'text-[var(--neg)]'}`}>{signed(p.value, 0)}</span></div>
@@ -776,50 +1063,69 @@ function DraftReview({ picks, summary }) {
           </li>
         ))}
       </ol>
-      <p className="mt-3 text-[11px] text-[var(--muted)]">Verdicts compare each pick with every pick in both drafts: Steal is the top 10%, Hit the next 20%, Miss the next 20% from the bottom, Bust the bottom 10%.</p>
+      <div className="mt-3 space-y-1 text-[11px] text-[var(--muted)]">
+        <p><b className="text-[var(--text2)]">How it's graded:</b> every completed week of the season counts, but only the weeks you started the player, measured in points over a replacement-level player. That's compared with what the picks around that draft slot (in both leagues) usually return. Injuries aren't adjusted for: a pick who got hurt scores low because you started a replacement, so the games he was out or limited (from the real games-played and snap-count stats) are shown on each pick.</p>
+        <p><b className="text-[var(--text2)]">Verdicts</b> rank each pick against every pick in both drafts: Steal is the top 10%, Hit the next 20%, Miss the next 20% from the bottom, Bust the bottom 10%.</p>
+      </div>
     </div>
   );
 }
 
 function WeekByWeek({ report, conf, latestCompletedWeek, onPick }) {
   const otherConf = conf === 'AFC' ? 'NFC' : 'AFC';
-  const opp = (name, c, score, res) => (name ? (
-    <span className="flex items-center gap-1.5">
-      <span className={`w-4 font-extrabold ${RESULT_STYLE[res] || ''}`}>{res || ''}</span>
-      <Who manager={name} conf={c} className="text-xs" />
-      {score != null && <span className="text-xs tabular-nums text-[var(--muted)]">{score.toFixed(1)}</span>}
-    </span>
-  ) : <span className="text-[var(--muted)]">—</span>);
+  // Each opponent group is three aligned columns: result, opponent (team + manager), and score.
+  const oppCells = (name, c, score, res, first) => {
+    const divider = first ? 'border-l border-[var(--border)]/60' : '';
+    return (
+      <>
+        <td className={`w-8 text-center font-extrabold ${divider} ${RESULT_STYLE[res] || ''}`}>{res || ''}</td>
+        <td className="min-w-[10rem]">{name ? <Who manager={name} conf={c} className="text-[13px]" /> : <span className="text-[var(--muted)]">—</span>}</td>
+        <td className="w-16 text-right tabular-nums text-[var(--text2)]">{score != null ? score.toFixed(1) : <span className="text-[var(--muted)]">—</span>}</td>
+      </>
+    );
+  };
+  const stickyHead = 'sticky z-[1] bg-[var(--surface2)]';
+  const stickyCell = 'sticky z-[1] bg-[var(--surface)]';
+  const groupHead = 'border-l border-[var(--border)]/60 text-center text-[10px] tracking-wider';
   return (
     <div className="overflow-x-auto rounded-xl border border-[var(--border)] bg-[var(--surface)] shadow-sm">
-      <table className="w-full text-left text-sm [&_td]:px-3 [&_td]:py-2 [&_th]:px-3 [&_th]:py-2">
+      <table className="w-full min-w-[56rem] text-left text-sm [&_td]:px-3 [&_td]:py-2 [&_th]:px-3 [&_th]:py-2">
         <thead className="bg-[var(--surface2)] text-[11px] uppercase text-[var(--text2)]">
+          <tr className="border-b border-[var(--border)]/60">
+            <th rowSpan={2} className={`${stickyHead} left-0 w-10 align-bottom`}>Wk</th>
+            <th rowSpan={2} className={`${stickyHead} left-10 text-right align-bottom`}>My score</th>
+            <th rowSpan={2} className="text-right align-bottom">My max</th>
+            <th rowSpan={2} className="text-right align-bottom">League avg</th>
+            <th rowSpan={2} className="text-right align-bottom">League rank</th>
+            <th colSpan={3} className={groupHead}>In-conference</th>
+            <th colSpan={3} className={groupHead}>Cross-conference</th>
+          </tr>
           <tr>
-            <th>Wk</th><th className="text-right">My score</th><th className="text-right">My max</th><th className="text-right">League avg</th>
-            <th>League rank</th><th>In-conference</th><th>Cross-conference</th>
+            <th className="border-l border-[var(--border)]/60 text-center">Res</th><th>Opponent</th><th className="text-right">Score</th>
+            <th className="border-l border-[var(--border)]/60 text-center">Res</th><th>Opponent</th><th className="text-right">Score</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-[var(--border)]/70">
           {report.weeks.map(w => (
             <tr key={w.week} onClick={() => onPick(w.week)} className="cursor-pointer hover:bg-[var(--surface2)]/50" title="Open this week's matchup">
-              <td className="font-bold text-[var(--text2)]">{w.week}</td>
-              <td className="text-right font-bold tabular-nums">{w.score.toFixed(1)}</td>
+              <td className={`${stickyCell} left-0 font-bold text-[var(--text2)]`}>{w.week}</td>
+              <td className={`${stickyCell} left-10 text-right font-bold tabular-nums`}>{w.score.toFixed(1)}</td>
               <td className="text-right tabular-nums text-[var(--text2)]">{w.maxScore != null ? w.maxScore.toFixed(1) : '—'}</td>
               <td className="text-right tabular-nums text-[var(--text2)]">{w.leagueAvg.toFixed(1)}</td>
-              <td className="tabular-nums text-[var(--text2)]">{ordinal(w.leagueRank)} of {w.leagueTeams}</td>
-              <td>{opp(w.intraOpp, conf, w.intraOppScore, w.intraResult)}</td>
-              <td>{opp(w.crossOpp, otherConf, w.crossOppScore, w.crossResult)}</td>
+              <td className="whitespace-nowrap text-right tabular-nums text-[var(--text2)]">{ordinal(w.leagueRank)} of {w.leagueTeams}</td>
+              {oppCells(w.intraOpp, conf, w.intraOppScore, w.intraResult, true)}
+              {oppCells(w.crossOpp, otherConf, w.crossOppScore, w.crossResult, true)}
             </tr>
           ))}
           {report.upcoming.map(u => (
-            <tr key={`up-${u.week}`} onClick={() => onPick(u.week)} className="cursor-pointer bg-[var(--surface2)]/30 hover:bg-[var(--surface2)]/60" title="Open this week's matchup">
-              <td className="font-bold text-[var(--muted)]">{u.week}</td>
-              <td className="text-right text-xs font-semibold text-[var(--muted)]">{u.week === latestCompletedWeek + 1 ? 'This week' : 'Upcoming'}</td>
+            <tr key={`up-${u.week}`} onClick={() => onPick(u.week)} className="cursor-pointer hover:bg-[var(--surface2)]/60" title="Open this week's matchup">
+              <td className={`${stickyCell} left-0 font-bold text-[var(--muted)]`}>{u.week}</td>
+              <td className={`${stickyCell} left-10 whitespace-nowrap text-right text-xs font-semibold text-[var(--muted)]`}>{u.week === latestCompletedWeek + 1 ? 'This week' : 'Upcoming'}</td>
               <td className="text-right text-[var(--muted)]">—</td>
               <td className="text-right text-[var(--muted)]">—</td>
-              <td className="text-[var(--muted)]">—</td>
-              <td>{u.intraOpp ? <Who manager={u.intraOpp} conf={conf} className="text-xs" /> : <span className="text-[var(--muted)]">—</span>}</td>
-              <td>{u.crossOpp ? <Who manager={u.crossOpp} conf={otherConf} className="text-xs" /> : <span className="text-[var(--muted)]">—</span>}</td>
+              <td className="text-right text-[var(--muted)]">—</td>
+              {oppCells(u.intraOpp, conf, null, null, true)}
+              {oppCells(u.crossOpp, otherConf, null, null, true)}
             </tr>
           ))}
         </tbody>
@@ -858,7 +1164,7 @@ export default function MySeasonTab({
     );
   }
 
-  const { row, weeks, best, worst, bigWin, bigLoss, closest } = report;
+  const { row, weeks, best, worst, bigWin, bigLoss, closestWin, closestLoss } = report;
   const pickWeek = (week) => openPreview(team, conf, week);
   const prizeList = report.prizes ? Object.entries(report.prizes).filter(([, n]) => n > 0) : [];
   const closeGames = report.games.filter(g => Math.abs(g.margin) < report.closeMargin);
@@ -867,8 +1173,8 @@ export default function MySeasonTab({
   const projWeeks = weeks.filter(w => Number.isFinite(w.projected));
   const projTotal = projWeeks.reduce((s, w) => s + (w.score - w.projected), 0);
   // Players moved by trade: acquired by you vs. sent to other teams (picks and FAAB aren't players).
-  const playersTradedIn = report.tradeList.reduce((s, tr) => s + (tr.mine?.got?.length || 0), 0);
-  const playersTradedOut = report.tradeList.reduce((s, tr) => s + tr.theirs.reduce((x, o) => x + (o.got?.length || 0), 0), 0);
+  const playersTradedIn = report.tradeList.reduce((s, tr) => s + (tr.sides.find(x => x.manager === team)?.got?.length || 0), 0);
+  const playersTradedOut = report.tradeList.reduce((s, tr) => s + tr.sides.filter(x => x.manager !== team).reduce((n, o) => n + (o.got?.length || 0), 0), 0);
 
   const tiles = [
     row && { label: 'Points for', value: row.pf.toFixed(0), caption: `${ordinal(report.pfRank)} of ${report.leagueSize} teams · ${(weeks.length ? row.pf / weeks.length : 0).toFixed(1)} a week` },
@@ -975,7 +1281,7 @@ export default function MySeasonTab({
           </Section>
 
           <Section title="Highlights" hint="Tap one to open that week's matchup">
-            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-5">
+            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
               {best && (
                 <button type="button" onClick={() => pickWeek(best.week)} className={`${CARD} text-left transition-colors hover:bg-[var(--surface2)]/60`}>
                   <div className={KICKER}>Best week</div>
@@ -991,12 +1297,9 @@ export default function MySeasonTab({
                 </button>
               )}
               <GameCard title="Biggest win" game={bigWin} team={team} conf={conf} tone="text-[var(--pos)]">by {bigWin?.margin.toFixed(1)}</GameCard>
-              <GameCard title="Toughest loss" game={bigLoss} team={team} conf={conf} tone="text-[var(--neg)]">by {bigLoss ? Math.abs(bigLoss.margin).toFixed(1) : ''}</GameCard>
-              {closest && closest !== bigWin && closest !== bigLoss && (
-                <GameCard title="Closest game" game={closest} team={team} conf={conf} tone="text-[var(--text2)]">
-                  {closest.margin > 0 ? 'Won' : closest.margin < 0 ? 'Lost' : 'Tied'} by {Math.abs(closest.margin).toFixed(1)}
-                </GameCard>
-              )}
+              <GameCard title="Worst loss" game={bigLoss} team={team} conf={conf} tone="text-[var(--neg)]">by {bigLoss ? Math.abs(bigLoss.margin).toFixed(1) : ''}</GameCard>
+              <GameCard title="Closest win" game={closestWin} team={team} conf={conf} tone="text-[var(--pos)]">by {closestWin ? closestWin.margin.toFixed(1) : ''}</GameCard>
+              <GameCard title="Closest loss" game={closestLoss} team={team} conf={conf} tone="text-[var(--neg)]">by {closestLoss ? Math.abs(closestLoss.margin).toFixed(1) : ''}</GameCard>
             </div>
           </Section>
 
@@ -1017,8 +1320,11 @@ export default function MySeasonTab({
                 <WeeklyDivergingChart title="Vs. projections, week by week" hint="Your score minus the pregame projection for the lineup you started."
                   weeks={weeks} getValue={w => (Number.isFinite(w.projected) ? w.score - w.projected : NaN)} unit="pts" posLabel="Beat projection" negLabel="Missed projection" total={projTotal} onPick={pickWeek} />
               )}
-              <PointsForAgainstChart weeks={weeks} onPick={pickWeek} />
-              <EfficiencyChart weeks={weeks} onPick={pickWeek} />
+              <LineCompareChart title="Your score vs. the league" hint="You against the league's high score and the league average each week. A line near the high means you led the league."
+                weeks={weeks} series={LEAGUE_SERIES} onPick={pickWeek} />
+              <LineCompareChart title="Points for vs. points against" hint="What you scored each week against the two teams you played. Above their line means you beat them."
+                weeks={weeks} series={OPPONENT_SERIES} onPick={pickWeek} />
+              <EfficiencyChart weeks={weeks} onPick={pickWeek} misses={report.lineupMisses} perfectWeeks={report.perfectWeeks} avgLeft={report.avgLeft} seasonPct={report.sitStart?.pct} />
             </div>
           </Section>
 
@@ -1064,12 +1370,12 @@ export default function MySeasonTab({
                 rows={report.risersVsProj} getValue={p => p.deltaSum} fmt={v => signed(v, 0)} empty="Nobody is far over their projections." toneOf={() => 'var(--pos)'}
                 sub={p => `Best game: ${p.bestDelta.points.toFixed(1)} vs ${p.bestDelta.projected.toFixed(1)} projected (Wk ${p.bestDelta.week}) · ${p.deltaStarts} starts`}
                 gamesOf={p => p.deltaLog.map(g => ({ label: `Week ${g.week}: ${g.points.toFixed(1)} vs ${g.projected.toFixed(1)} projected`, value: signed(g.delta), onClick: () => pickWeek(g.week) }))} />
-              <PlayerList title="Missed the most games for you" hint="Weeks he was on your roster, his team played, and he scored nothing. Byes, kickers and defenses don't count."
-                rows={report.mostMissed} getValue={p => p.missed.length} fmt={v => `${v}`} unit="games" empty="Nobody on your roster has missed a game." toneOf={() => 'var(--neg)'}
-                sub={p => `Week${p.missed.length === 1 ? '' : 's'} ${p.missed.join(', ')}${p.startedMissed ? ` · you started him ${p.startedMissed} of those` : ''}`} />
-              <PlayerList title="Hit by injuries most" hint="Missed games plus weeks he scored under a quarter of a 6+ point projection. A signal of injury or a lost role, not a confirmed injury."
-                rows={report.mostHurt} getValue={p => p.hurt} fmt={v => `${v}`} unit="weeks" empty="No player stands out." toneOf={() => 'var(--live)'}
-                sub={p => `${p.missed.length} missed${p.limited.length ? ` · ${p.limited.length} limited (wk ${p.limited.join(', ')})` : ''}`} />
+              <PlayerList title="Out the most games" hint="Games he was on your roster, his team played, and he did not play: injury, IR, suspension or inactive. Byes don't count."
+                rows={report.mostMissed} getValue={p => p.missed.length} fmt={v => `${v}`} unit="games" empty={report.hasStats ? 'Nobody on your roster has missed a game.' : 'Loading real games-played data…'} toneOf={() => 'var(--neg)'}
+                sub={p => `Week${p.missed.length === 1 ? '' : 's'} ${p.missed.join(', ')}${p.startedMissed ? ` · you started him ${p.startedMissed} of those` : ''}${p.nowStatus ? ` · now listed ${p.nowStatus}` : ''}`} />
+              <PlayerList title="Missed or left early" hint="Games out, plus games he played under half his usual snaps (hurt in-game or a lost role). Snap counts are real; Sleeper doesn't label the injury."
+                rows={report.mostHurt} getValue={p => p.hurt} fmt={v => `${v}`} unit="games" empty={report.hasStats ? 'No player stands out.' : 'Loading real snap-count data…'} toneOf={() => 'var(--live)'}
+                sub={p => `${p.missed.length} out${p.limited.length ? ` · ${p.limited.length} limited (wk ${p.limited.join(', ')})` : ''}`} />
               <PlayerList title="Scored the most against you" hint="Players on your opponents' lineups" rows={report.topAgainst} empty="No opposing lineup data yet." tone="var(--neg)"
                 sub={p => `${p.games} game${p.games === 1 ? '' : 's'} against you · best ${p.best.points.toFixed(1)} (Wk ${p.best.week}, for ${who(p.best.opp, conf)})`}
                 gamesOf={p => p.log.map(g => {
@@ -1082,16 +1388,18 @@ export default function MySeasonTab({
             </div>
           </Section>
 
-          <Section title="Starter stats" hint="Real box-score stats, counting only the weeks each player was in your starting lineup. Click a column to sort.">
+          <Section title="Starter stats" hint="Real box-score stats for every stat your league scores, counting only the weeks each player was in your lineup. Points here always mean fantasy points (your league's scoring), never real NFL points. Click a column to sort.">
             {!statsLoaded && !report.teamStats ? (
               <p className={`${CARD} text-center text-xs text-[var(--muted)]`}>Loading box-score stats…</p>
             ) : !report.teamStats ? (
               <p className={`${CARD} text-center text-xs text-[var(--muted)]`}>No box-score stats available yet.</p>
             ) : (
               <div className="space-y-4">
-                <TeamStatSheet stats={report.teamStats} />
-                <StarterStatGrid grid={report.statGrid} />
-                <SpecialTeamsGrid rows={report.specialRows} />
+                <TeamStatSheet stats={report.teamStats} ranks={report.statRanks} conf={conf} />
+                <FantasyBreakdown stats={report.teamStats} categories={report.scoringCategories} weights={report.scoringWeights} ranks={report.statRanks} conf={conf} />
+                <StarterStatGrid grid={report.statGrid} weights={report.scoringWeights} />
+                <KickerTable rows={report.kickerRows} weights={report.scoringWeights} />
+                <DefenseTable rows={report.defenseRows} weights={report.scoringWeights} />
               </div>
             )}
           </Section>

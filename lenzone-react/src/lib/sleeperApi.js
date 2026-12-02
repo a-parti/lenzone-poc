@@ -160,10 +160,12 @@ const SEASON_STAT_KEYS = [
   'rush_att', 'rush_yd', 'rush_td', 'rush_lng', 'rush_fd',
   'rec_tgt', 'rec', 'rec_yd', 'rec_td', 'rec_lng', 'rec_fd',
   'fum_lost', 'fgm', 'fga', 'fgm_lng', 'xpm', 'xpa',
-  'sack', 'int', 'ff', 'fum_rec', 'def_td', 'def_st_td', 'safe', 'pts_allow', 'yds_allow', 'gp'
+  'sack', 'int', 'ff', 'fum_rec', 'def_td', 'def_st_td', 'safe', 'pts_allow', 'yds_allow', 'gp', 'off_snp', 'tm_off_snp'
 ];
-export async function fetchSeasonStats(season, throughWeek) {
+// `keys` adds extra stat keys on top of the base list (the keys the league's scoring settings use).
+export async function fetchSeasonStats(season, throughWeek, keys = []) {
   const weeks = Array.from({ length: throughWeek }, (_, i) => i + 1);
+  const wanted = [...new Set([...SEASON_STAT_KEYS, ...keys])];
   const byWeek = {};
   await Promise.all(weeks.map(async w => {
     try {
@@ -172,7 +174,7 @@ export async function fetchSeasonStats(season, throughWeek) {
       const slim = {};
       Object.entries(res).forEach(([id, stats]) => {
         const kept = {};
-        SEASON_STAT_KEYS.forEach(k => { if (Number.isFinite(stats?.[k])) kept[k] = stats[k]; });
+        wanted.forEach(k => { if (Number.isFinite(stats?.[k])) kept[k] = stats[k]; });
         if (Object.keys(kept).length) slim[id] = kept;
       });
       byWeek[w] = slim;

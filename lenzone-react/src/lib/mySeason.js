@@ -80,7 +80,9 @@ export function buildSeasonReport({
   const byScore = [...weeks].sort((a, b) => b.score - a.score);
   const wins = games.filter(g => g.margin > 0).sort((a, b) => b.margin - a.margin);
   const losses = games.filter(g => g.margin < 0).sort((a, b) => a.margin - b.margin);
-  const closest = [...games].sort((a, b) => Math.abs(a.margin) - Math.abs(b.margin))[0] || null;
+  // `wins` is sorted biggest margin first and `losses` worst first, so the last of each is the closest.
+  const closestWin = wins[wins.length - 1] || null;
+  const closestLoss = losses[losses.length - 1] || null;
   const scores = weeks.map(w => w.score);
   const mean = scores.length ? scores.reduce((a, b) => a + b, 0) / scores.length : null;
   const spread = scores.length > 1 ? Math.sqrt(scores.reduce((s, x) => s + (x - mean) ** 2, 0) / (scores.length - 1)) : null;
@@ -179,14 +181,41 @@ export function buildSeasonReport({
   const topAgainst = Object.values(against).sort((a, b) => b.points - a.points);
   const bestGame = Object.values(players).filter(p => p.best).sort((a, b) => b.best.points - a.best.points)[0] || null;
 
+  // Lineup efficiency detail: each week's biggest sit/start miss (a benched player who outscored a
+  // starter at his own position), and how many weeks were a perfect lineup.
+  const lineupMisses = [];
+  for (let w = 1; w <= latestCompletedWeek; w++) {
+    const snap = season?.rosterSnapshotByWeek?.[w]?.[manager];
+    if (!snap?.starters?.length || !snap.playersPoints) continue;
+    const started = new Set(snap.starters);
+    const pts = (id) => snap.playersPoints[id];
+    let best = null;
+    Object.keys(snap.playersPoints).filter(id => !started.has(id) && pts(id) > 0).forEach(benchId => {
+      const pos = playersDB?.[benchId]?.position;
+      snap.starters.filter(sid => sid && sid !== '0' && playersDB?.[sid]?.position === pos).forEach(sid => {
+        const gain = pts(benchId) - (pts(sid) || 0);
+        if (gain > 0 && (!best || gain > best.gain)) best = { week: w, gain, pos, started: { id: sid, name: nameOf(sid), points: pts(sid) || 0 }, benched: { id: benchId, name: nameOf(benchId), points: pts(benchId) } };
+      });
+    });
+    if (best) lineupMisses.push(best);
+  }
+  lineupMisses.sort((a, b) => b.gain - a.gain);
+  const perfectWeeks = weeks.filter(w => Number.isFinite(w.maxScore) && w.maxScore - w.score < 0.05).length;
+  const effWeeks = weeks.filter(w => Number.isFinite(w.maxScore) && w.maxScore > 0);
+  const avgLeft = effWeeks.length ? effWeeks.reduce((s, w) => s + (w.maxScore - w.score), 0) / effWeeks.length : null;
+
   // Players vs. projections, and availability. For every player on your roster each week:
   //   vs projection: in weeks YOU started him, points minus Sleeper's pregame projection for him.
-  //   missed: on your roster, his NFL team played, and he posted no points (kickers and defenses
-  //     excluded, since 0 is a normal score there). A team with no game that week is a bye, not a miss.
-  //   limited: a player projected for 6+ who scored under a quarter of it -- a hint of an in-game
-  //     injury or a role change. Sleeper doesn't keep per-week injury history, so this is a signal,
-  //     not a confirmed injury.
+  //   missed ("out"): on your roster, his NFL team played that week, and he did not play (Sleeper's
+  //     games-played stat is missing for the week). That covers injuries, IR, suspensions and
+  //     inactives -- not just a zero score. A team with no game that week is a bye, not a miss, and
+  //     team defenses are skipped.
+  //   limited: he played, but took under half of his own typical offensive snaps (median of his
+  //     games, at least 15 snaps) -- a player who left a game hurt or lost his role. Sleeper keeps no
+  //     per-week injury report, so this is a measured signal, not a labeled injury.
+  // Without box-score stats loaded yet, "missed" falls back to a posted score of zero.
   const hasBye = (team, w) => Boolean(nflByTeamWeek && team && nflByTeamWeek[team] && !nflByTeamWeek[team][w]);
+  const haveWeekStats = Boolean(weekStats && Object.keys(weekStats).length);
   const roster = {};
   for (let w = 1; w <= latestCompletedWeek; w++) {
     const snap = season?.rosterSnapshotByWeek?.[w]?.[manager];
@@ -200,12 +229,14 @@ export function buildSeasonReport({
       p.weeksOnRoster += 1;
       const proj = projectionsByWeek?.[w] ? projectedPoints(projectionsByWeek[w], id, confData?.scoringSettings, fallbackField) : null;
       const bye = hasBye(info.team, w);
-      const playable = pos !== 'K' && pos !== 'DEF' && !bye;
-      if (playable && !(pts > 0)) {
+      const playable = pos !== 'DEF' && !bye;
+      const st = weekStats?.[w]?.[id];
+      const didPlay = haveWeekStats && weekStats[w] ? Boolean(st && st.gp > 0) : pts > 0;
+      if (playable && !didPlay) {
         p.missed.push(w);
         if (started.has(id)) p.startedMissed += 1;
-      } else if (playable && Number.isFinite(proj) && proj >= 6 && pts < proj * 0.25) {
-        p.limited.push(w);
+      } else if (playable && Number.isFinite(st?.off_snp)) {
+        (p.snaps || (p.snaps = [])).push({ week: w, snaps: st.off_snp });
       }
       if (started.has(id) && Number.isFinite(pts) && Number.isFinite(proj)) {
         const delta = pts - proj;
@@ -218,77 +249,162 @@ export function buildSeasonReport({
     });
   }
   const rosterPlayers = Object.values(roster);
+  rosterPlayers.forEach(p => {
+    const counts = (p.snaps || []).map(s => s.snaps).sort((a, b) => a - b);
+    const typical = counts.length >= 3 ? counts[Math.floor(counts.length / 2)] : null;
+    p.limited = typical && typical >= 15 ? p.snaps.filter(s => s.snaps < typical * 0.5).map(s => s.week) : [];
+    p.nowStatus = playersDB?.[p.id]?.injury_status || null;
+  });
   const withDelta = rosterPlayers.filter(p => p.deltaStarts >= 2);
   const bustsVsProj = [...withDelta].sort((a, b) => a.deltaSum - b.deltaSum).filter(p => p.deltaSum < 0).slice(0, 5);
   const risersVsProj = [...withDelta].sort((a, b) => b.deltaSum - a.deltaSum).filter(p => p.deltaSum > 0).slice(0, 5);
-  const mostMissed = [...rosterPlayers].filter(p => p.missed.length > 0).sort((a, b) => b.missed.length - a.missed.length || b.weeksOnRoster - a.weeksOnRoster).slice(0, 5);
-  const mostHurt = [...rosterPlayers].map(p => ({ ...p, hurt: p.missed.length + p.limited.length })).filter(p => p.hurt > 0)
+  // Out / limited lists only make sense with the real games-played data; before it loads they stay empty.
+  const mostMissed = !haveWeekStats ? [] : [...rosterPlayers].filter(p => p.missed.length > 0).sort((a, b) => b.missed.length - a.missed.length || b.weeksOnRoster - a.weeksOnRoster).slice(0, 5);
+  const mostHurt = !haveWeekStats ? [] : [...rosterPlayers].map(p => ({ ...p, hurt: p.missed.length + p.limited.length })).filter(p => p.hurt > 0)
     .sort((a, b) => b.hurt - a.hurt || b.missed.length - a.missed.length).slice(0, 5);
 
-  // Stat sheet: real box-score stats, counted ONLY in the weeks the player was in your starting
-  // lineup. Per player (the grid) and rolled up the way an NFL team's stat sheet is (team stats).
-  const SUM_KEYS = ['pass_att', 'pass_cmp', 'pass_yd', 'pass_td', 'pass_int', 'pass_sack', 'pass_fd', 'rush_att', 'rush_yd', 'rush_td', 'rush_fd',
-    'rec_tgt', 'rec', 'rec_yd', 'rec_td', 'fum_lost', 'fgm', 'fga', 'xpm', 'xpa', 'sack', 'int', 'ff', 'fum_rec', 'def_td', 'def_st_td', 'safe', 'pts_allow', 'yds_allow'];
+  // Stat sheet: real box-score stats, counted ONLY in the weeks the player was in the starting
+  // lineup. Built the same way for every team, so your numbers can be ranked against the league and
+  // your conference. Per player (the grid) and rolled up like an NFL team stat sheet (team stats).
+  // The league's own scoring (non-zero weights, from the Sleeper scoring settings) decides which stats
+  // matter, so everything the league scores is summed, and the fantasy-point breakdown is built from it.
+  const weights = {};
+  Object.entries(confData?.scoringSettings || {}).forEach(([k, v]) => { if (Number.isFinite(Number(v)) && Number(v) !== 0) weights[k] = Number(v); });
+  const PTS_ALLOW_KEYS = ['pts_allow_0', 'pts_allow_1_6', 'pts_allow_7_13', 'pts_allow_14_20', 'pts_allow_21_27', 'pts_allow_28_34', 'pts_allow_35p'];
+  // Scoring categories: one or more feed stat keys rolled into a plain-English label. Any other stat the
+  // league scores gets a category of its own so nothing is silently dropped.
+  const CAT_DEFS = [
+    { id: 'pass_yd', label: 'Passing yards', keys: ['pass_yd'] }, { id: 'pass_td', label: 'Passing TDs', keys: ['pass_td'] },
+    { id: 'pass_int', label: 'Interceptions thrown', keys: ['pass_int'] },
+    { id: 'rush_yd', label: 'Rushing yards', keys: ['rush_yd'] }, { id: 'rush_td', label: 'Rushing TDs', keys: ['rush_td'] },
+    { id: 'rec', label: 'Receptions', keys: ['rec'] }, { id: 'rec_yd', label: 'Receiving yards', keys: ['rec_yd'] }, { id: 'rec_td', label: 'Receiving TDs', keys: ['rec_td'] },
+    { id: 'two_pt', label: '2-point conversions', keys: ['pass_2pt', 'rush_2pt', 'rec_2pt'] },
+    { id: 'fum_lost', label: 'Fumbles lost', keys: ['fum_lost'] }, { id: 'fum_rec_td', label: 'Fumble-recovery TDs', keys: ['fum_rec_td'] },
+    { id: 'fgm_0_19', label: 'FG 0-19 yds', keys: ['fgm_0_19'] }, { id: 'fgm_20_29', label: 'FG 20-29 yds', keys: ['fgm_20_29'] }, { id: 'fgm_30_39', label: 'FG 30-39 yds', keys: ['fgm_30_39'] },
+    { id: 'fgm_40_49', label: 'FG 40-49 yds', keys: ['fgm_40_49'] }, { id: 'fgm_50_59', label: 'FG 50-59 yds', keys: ['fgm_50_59'] }, { id: 'fgm_60p', label: 'FG 60+ yds', keys: ['fgm_60p'] },
+    { id: 'fgmiss', label: 'Missed field goals', keys: ['fgmiss'] }, { id: 'xpm', label: 'Extra points made', keys: ['xpm'] }, { id: 'xpmiss', label: 'Missed extra points', keys: ['xpmiss'] },
+    { id: 'sack', label: 'Defense sacks', keys: ['sack'] }, { id: 'int', label: 'Defense interceptions', keys: ['int'] },
+    { id: 'ff', label: 'Forced fumbles', keys: ['ff', 'st_ff', 'def_st_ff'] }, { id: 'fum_rec', label: 'Fumble recoveries', keys: ['fum_rec', 'def_st_fum_rec', 'st_fum_rec'] },
+    { id: 'def_td', label: 'Defense & special teams TDs', keys: ['def_td', 'def_st_td', 'st_td'] },
+    { id: 'safe', label: 'Safeties', keys: ['safe'] }, { id: 'blk_kick', label: 'Blocked kicks', keys: ['blk_kick'] },
+    { id: 'pts_allow', label: 'Defense points allowed', keys: PTS_ALLOW_KEYS }
+  ];
+  const usedKeys = new Set();
+  const categories = CAT_DEFS.map(c => ({ ...c, keys: c.keys.filter(k => weights[k]) })).filter(c => c.keys.length);
+  categories.forEach(c => c.keys.forEach(k => usedKeys.add(k)));
+  Object.keys(weights).filter(k => !usedKeys.has(k)).forEach(k => categories.push({ id: k, label: k.replace(/_/g, ' '), keys: [k], other: true }));
+  const SUM_KEYS = [...new Set(['pass_att', 'pass_cmp', 'pass_yd', 'pass_td', 'pass_int', 'pass_sack', 'pass_fd', 'rush_att', 'rush_yd', 'rush_td', 'rush_fd',
+    'rec_tgt', 'rec', 'rec_yd', 'rec_td', 'fum_lost', 'fgm', 'fga', 'xpm', 'xpa', 'sack', 'int', 'ff', 'fum_rec', 'def_td', 'def_st_td', 'safe', 'pts_allow', 'yds_allow',
+    ...Object.keys(weights)])];
   const MAX_KEYS = ['pass_lng', 'rush_lng', 'rec_lng', 'fgm_lng'];
-  const statRows = {};
-  let statGames = 0;
   const hasStats = Boolean(weekStats && Object.keys(weekStats).length);
-  if (hasStats) {
+  const OFFENSE = new Set(['QB', 'RB', 'WR', 'TE']);
+  const div = (a, b) => (b > 0 ? a / b : null);
+
+  const sheetFor = (mgr, mgrSeason) => {
+    const rows = {};
+    let games = 0;
     for (let w = 1; w <= latestCompletedWeek; w++) {
-      const snap = season?.rosterSnapshotByWeek?.[w]?.[manager];
+      const snap = mgrSeason?.rosterSnapshotByWeek?.[w]?.[mgr];
       if (!snap?.starters?.length || !weekStats[w]) continue;
-      statGames += 1;
+      games += 1;
       snap.starters.forEach(id => {
         if (!id || id === '0') return;
         const s = weekStats[w][id];
         const info = playersDB?.[id];
-        const r = statRows[id] || (statRows[id] = { id, name: nameOf(id), pos: info?.position || null, team: info?.team || null, gs: 0, played: 0, points: players[id]?.points ?? 0, sums: {}, maxes: {} });
+        const r = rows[id] || (rows[id] = { id, name: nameOf(id), pos: info?.position || null, team: info?.team || null, gs: 0, played: 0, points: 0, sums: {}, maxes: {} });
         r.gs += 1;
+        if (Number.isFinite(snap.playersPoints?.[id])) r.points += snap.playersPoints[id];
         if (!s) return;
         r.played += 1;
         SUM_KEYS.forEach(k => { if (Number.isFinite(s[k])) r.sums[k] = (r.sums[k] || 0) + s[k]; });
         MAX_KEYS.forEach(k => { if (Number.isFinite(s[k])) r.maxes[k] = Math.max(r.maxes[k] || 0, s[k]); });
       });
     }
+    const list = Object.values(rows);
+    const sumOf = (l, k) => l.reduce((s, r) => s + (r.sums[k] || 0), 0);
+    const maxOf = (l, k) => l.reduce((m, r) => Math.max(m, r.maxes[k] || 0), 0);
+    const off = list.filter(r => OFFENSE.has(r.pos));
+    const defs = list.filter(r => r.pos === 'DEF');
+    const kicks = list.filter(r => r.pos === 'K');
+    const passYd = sumOf(off, 'pass_yd'), rushYd = sumOf(off, 'rush_yd'), recYd = sumOf(off, 'rec_yd');
+    const passAtt = sumOf(off, 'pass_att'), rushAtt = sumOf(off, 'rush_att'), recs = sumOf(off, 'rec');
+    const defGames = defs.reduce((s, r) => s + r.played, 0);
+    // Where the fantasy points came from: each category's stat total x the league's weight, over every starter.
+    const catPoints = {};
+    categories.forEach(c => {
+      const total = c.keys.reduce((s, k) => s + sumOf(list, k), 0);
+      catPoints[c.id] = { total, points: c.keys.reduce((s, k) => s + sumOf(list, k) * weights[k], 0) };
+    });
+    const actual = list.reduce((s, r) => s + r.points, 0);
+    const explained = Object.values(catPoints).reduce((s, c) => s + c.points, 0);
+    const stats = games ? {
+      games, breakdown: { cats: catPoints, actual, explained },
+      offense: {
+        totalYards: passYd + rushYd, passYd, rushYd, recYd,
+        passTd: sumOf(off, 'pass_td'), rushTd: sumOf(off, 'rush_td'), recTd: sumOf(off, 'rec_td'),
+        touchdowns: sumOf(off, 'rush_td') + sumOf(off, 'rec_td'),
+        cmp: sumOf(off, 'pass_cmp'), passAtt, compPct: div(sumOf(off, 'pass_cmp') * 100, passAtt), yPerAtt: div(passYd, passAtt),
+        rushAtt, yPerCarry: div(rushYd, rushAtt), recs, targets: sumOf(off, 'rec_tgt'), yPerRec: div(recYd, recs),
+        interceptions: sumOf(off, 'pass_int'), fumblesLost: sumOf(off, 'fum_lost'), turnovers: sumOf(off, 'pass_int') + sumOf(off, 'fum_lost'),
+        sacksTaken: sumOf(off, 'pass_sack'), firstDowns: sumOf(off, 'pass_fd') + sumOf(off, 'rush_fd'),
+        longPass: maxOf(off, 'pass_lng'), longRush: maxOf(off, 'rush_lng'), longRec: maxOf(off, 'rec_lng')
+      },
+      defense: {
+        games: defGames, sacks: sumOf(defs, 'sack'), interceptions: sumOf(defs, 'int'), forcedFumbles: sumOf(defs, 'ff'),
+        fumbleRecoveries: sumOf(defs, 'fum_rec'), touchdowns: sumOf(defs, 'def_td') + sumOf(defs, 'def_st_td'), safeties: sumOf(defs, 'safe'),
+        takeaways: sumOf(defs, 'int') + sumOf(defs, 'fum_rec'),
+        ptsAllowedPerGame: div(sumOf(defs, 'pts_allow'), defGames), ydsAllowedPerGame: div(sumOf(defs, 'yds_allow'), defGames)
+      },
+      kicking: {
+        fgm: sumOf(kicks, 'fgm'), fga: sumOf(kicks, 'fga'), fgPct: div(sumOf(kicks, 'fgm') * 100, sumOf(kicks, 'fga')),
+        longFg: maxOf(kicks, 'fgm_lng'), xpm: sumOf(kicks, 'xpm'), xpa: sumOf(kicks, 'xpa')
+      }
+    } : null;
+    return { list, off, defs, kicks, stats };
+  };
+
+  const mine = hasStats ? sheetFor(manager, season) : { list: [], off: [], defs: [], kicks: [], stats: null };
+  const teamStats = mine.stats;
+  // Rank each team stat among all 24 teams and within your conference. `low` marks stats where fewer is better.
+  const STAT_RANKS = [
+    ['offense', 'totalYards'], ['offense', 'passYd'], ['offense', 'rushYd'], ['offense', 'recYd'], ['offense', 'touchdowns'], ['offense', 'firstDowns'],
+    ['offense', 'compPct'], ['offense', 'yPerAtt'], ['offense', 'yPerCarry'], ['offense', 'yPerRec'],
+    ['offense', 'turnovers', 'low'], ['offense', 'sacksTaken', 'low'], ['offense', 'longPass'], ['offense', 'longRush'], ['offense', 'longRec'],
+    ['defense', 'sacks'], ['defense', 'interceptions'], ['defense', 'forcedFumbles'], ['defense', 'fumbleRecoveries'], ['defense', 'takeaways'], ['defense', 'touchdowns'],
+    ['defense', 'ptsAllowedPerGame', 'low'], ['defense', 'ydsAllowedPerGame', 'low'],
+    ['kicking', 'fgm'], ['kicking', 'fgPct'], ['kicking', 'longFg'], ['kicking', 'xpm']
+  ];
+  const statRanks = {};
+  if (teamStats) {
+    const everyoneStats = [...afcManagers.map(m => [m, 'AFC', afcSeason]), ...nfcManagers.map(m => [m, 'NFC', nfcSeason])]
+      .map(([m, c, s]) => ({ m, c, stats: m === manager ? teamStats : sheetFor(m, s).stats })).filter(x => x.stats);
+    STAT_RANKS.forEach(([group, key, dir]) => {
+      const mineV = teamStats[group][key];
+      if (mineV == null) return;
+      const better = (v) => (dir === 'low' ? v < mineV : v > mineV);
+      const pool = everyoneStats.filter(x => x.stats[group][key] != null);
+      statRanks[`${group}.${key}`] = {
+        overall: 1 + pool.filter(x => better(x.stats[group][key])).length, overallOf: pool.length,
+        conf: 1 + pool.filter(x => x.c === conf && better(x.stats[group][key])).length, confOf: pool.filter(x => x.c === conf).length
+      };
+    });
+    // The same ranking for each scoring category's fantasy points (more is better).
+    categories.forEach(c => {
+      const mineV = teamStats.breakdown.cats[c.id].points;
+      const pool = everyoneStats;
+      statRanks[`cat.${c.id}`] = {
+        overall: 1 + pool.filter(x => x.stats.breakdown.cats[c.id].points > mineV + 1e-9).length, overallOf: pool.length,
+        conf: 1 + pool.filter(x => x.c === conf && x.stats.breakdown.cats[c.id].points > mineV + 1e-9).length, confOf: pool.filter(x => x.c === conf).length
+      };
+    });
   }
-  const statList = Object.values(statRows);
-  const OFFENSE = new Set(['QB', 'RB', 'WR', 'TE']);
-  const sumOf = (list, k) => list.reduce((s, r) => s + (r.sums[k] || 0), 0);
-  const maxOf = (list, k) => list.reduce((m, r) => Math.max(m, r.maxes[k] || 0), 0);
-  const off = statList.filter(r => OFFENSE.has(r.pos));
-  const defs = statList.filter(r => r.pos === 'DEF');
-  const kicks = statList.filter(r => r.pos === 'K');
-  const div = (a, b) => (b > 0 ? a / b : null);
-  const passYd = sumOf(off, 'pass_yd'), rushYd = sumOf(off, 'rush_yd'), recYd = sumOf(off, 'rec_yd');
-  const passAtt = sumOf(off, 'pass_att'), rushAtt = sumOf(off, 'rush_att'), recs = sumOf(off, 'rec');
-  const defGames = defs.reduce((s, r) => s + r.played, 0);
-  const teamStats = hasStats && statGames ? {
-    games: statGames,
-    offense: {
-      totalYards: passYd + rushYd, passYd, rushYd, recYd,
-      passTd: sumOf(off, 'pass_td'), rushTd: sumOf(off, 'rush_td'), recTd: sumOf(off, 'rec_td'),
-      touchdowns: sumOf(off, 'rush_td') + sumOf(off, 'rec_td'),
-      cmp: sumOf(off, 'pass_cmp'), passAtt, compPct: div(sumOf(off, 'pass_cmp') * 100, passAtt), yPerAtt: div(passYd, passAtt),
-      rushAtt, yPerCarry: div(rushYd, rushAtt), recs, targets: sumOf(off, 'rec_tgt'), yPerRec: div(recYd, recs),
-      interceptions: sumOf(off, 'pass_int'), fumblesLost: sumOf(off, 'fum_lost'), turnovers: sumOf(off, 'pass_int') + sumOf(off, 'fum_lost'),
-      sacksTaken: sumOf(off, 'pass_sack'), firstDowns: sumOf(off, 'pass_fd') + sumOf(off, 'rush_fd'),
-      longPass: maxOf(off, 'pass_lng'), longRush: maxOf(off, 'rush_lng'), longRec: maxOf(off, 'rec_lng')
-    },
-    defense: {
-      games: defGames, sacks: sumOf(defs, 'sack'), interceptions: sumOf(defs, 'int'), forcedFumbles: sumOf(defs, 'ff'),
-      fumbleRecoveries: sumOf(defs, 'fum_rec'), touchdowns: sumOf(defs, 'def_td') + sumOf(defs, 'def_st_td'), safeties: sumOf(defs, 'safe'),
-      ptsAllowedPerGame: div(sumOf(defs, 'pts_allow'), defGames), ydsAllowedPerGame: div(sumOf(defs, 'yds_allow'), defGames)
-    },
-    kicking: {
-      fgm: sumOf(kicks, 'fgm'), fga: sumOf(kicks, 'fga'), fgPct: div(sumOf(kicks, 'fgm') * 100, sumOf(kicks, 'fga')),
-      longFg: maxOf(kicks, 'fgm_lng'), xpm: sumOf(kicks, 'xpm'), xpa: sumOf(kicks, 'xpa')
-    }
-  } : null;
   const POS_ORDER = ['QB', 'RB', 'WR', 'TE'];
   const statGrid = hasStats ? POS_ORDER.map(pos => ({
-    pos, rows: off.filter(r => r.pos === pos).sort((a, b) => b.points - a.points)
+    pos, rows: mine.off.filter(r => r.pos === pos).sort((a, b) => b.points - a.points)
   })).filter(g => g.rows.length) : [];
-  const specialRows = [...defs, ...kicks].sort((a, b) => b.points - a.points);
+  const kickerRows = [...mine.kicks].sort((a, b) => b.points - a.points);
+  const defenseRows = [...mine.defs].sort((a, b) => b.points - a.points);
 
   // Draft review: each of your picks, how it graded against its draft slot (the Draft Value meter's
   // number), where the player is now, and the points he gave you in the weeks you started him.
@@ -314,7 +430,12 @@ export function buildSeasonReport({
       ...p, verdict: verdictFor(p.value),
       now: holder ? (holder.manager === manager ? 'Your roster' : holder.manager) : 'Free agent',
       status: holder ? (holder.manager === manager ? 'kept' : 'moved') : 'dropped',
-      forMePoints: forMe.points, forMeStarts: forMe.starts
+      forMePoints: forMe.points, forMeStarts: forMe.starts,
+      // Games he was out (did not play) and games he was limited while on your roster, so a pick
+      // hurt by injury is visible next to its grade.
+      outWeeks: roster[p.playerId]?.missed || [], limitedWeeks: roster[p.playerId]?.limited || [],
+      weeksOnRoster: roster[p.playerId]?.weeksOnRoster ?? 0,
+      perStart: forMe.starts ? forMe.points / forMe.starts : null
     };
   }).sort((a, b) => a.pickNo - b.pickNo);
   const myDraftRow = (draft?.byTeam || []).find(t => t.manager === manager) || null;
@@ -402,7 +523,8 @@ export function buildSeasonReport({
     ranks: ranks.length ? { list: ranks, best: Math.min(...ranks), worst: Math.max(...ranks), now: ranks[ranks.length - 1] } : null,
     overallRanks: overallRanks.length ? { list: overallRanks, best: Math.min(...overallRanks), worst: Math.max(...overallRanks), now: overallRanks[overallRanks.length - 1] } : null,
     bustsVsProj, risersVsProj, mostMissed, mostHurt, myPicks, draftSummary,
-    teamStats, statGrid, specialRows,
+    hasStats, teamStats, statRanks, statGrid, kickerRows, defenseRows, scoringWeights: weights, scoringCategories: categories,
+    lineupMisses: lineupMisses.slice(0, 6), perfectWeeks, avgLeft,
     topStarters: topStarters.slice(0, 8), bestGame, byPosition, topBench: topBench.slice(0, 5), topAgainst: topAgainst.slice(0, 5),
     dramaPlayers: dramaRow ? dramaRow.players.slice(0, 5) : [],
     moves: moveList.length, faabByWeek, faabTotal,
@@ -411,7 +533,7 @@ export function buildSeasonReport({
     moveLog, upcoming,
     draftBest: (draft?.byTeam || []).find(t => t.manager === manager)?.best || null,
     best: byScore[0] || null, worst: byScore[byScore.length - 1] || null,
-    bigWin: wins[0] || null, bigLoss: losses[0] || null, closest,
+    bigWin: wins[0] || null, bigLoss: losses[0] || null, closestWin, closestLoss,
     luck: (luck || []).find(t => t.manager === manager) || null,
     boomBust: (boomBust || []).find(t => t.manager === manager) || null,
     projection: (seasonBoom || []).find(t => t.manager === manager) || null,

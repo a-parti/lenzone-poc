@@ -7,6 +7,7 @@ import { useNameDisplay } from '../context/NameDisplayContext';
 import lenzoneLogoRing from '../assets/lenzone-logo-ring.png';
 import lenzoneLogoBall from '../assets/lenzone-logo-ball.png';
 import ExportControls from './ExportControls';
+import ScrollCue, { useNarrowScreen } from './ScrollCue';
 import useModuleExportTheme from '../hooks/useModuleExportTheme';
 
 const HEIGHT = 440;
@@ -17,7 +18,9 @@ const HEIGHT = 440;
 // longest name needs vertically, not just enough room for a couple of digits.
 // top needs room above the tallest bar for its score number AND (for whoever has the week's
 // single highest score) the little cash/wine-glass flourish stacked above that.
-const MARGIN = { top: 46, right: 110, bottom: 170, left: 160 };
+const MARGIN_BASE = { top: 46, right: 110, bottom: 170, left: 160 };
+// On a phone the wide left gutter would eat most of the visible width, so it shrinks there.
+const MARGIN_NARROW_LEFT = 115;
 // One horizontal slot per team. During a live week the slot contains three clustered bars:
 // posted Actual, Sleeper's live projected finish, then the pregame projection baseline.
 // Keep each three-bar cluster compact, then use the saved width as a larger inter-team gutter.
@@ -129,6 +132,9 @@ const EXPORT_VALUE_LABEL_LANE = { actual: 12, live: 34, pregame: 56 };
 
 export default function WeeklyScoresBarChart({ afcManagers, nfcManagers, afcSeason, nfcSeason, afcData, nfcData, playersDB, schedule, week, focusManager, focusOpponents, logoMap, projectedScores = {}, pregameScores = {}, isWeekFinal = false }) {
   const [hovered, setHovered] = useState(null);
+  const narrow = useNarrowScreen();
+  const MARGIN = narrow ? { ...MARGIN_BASE, left: MARGIN_NARROW_LEFT } : MARGIN_BASE;
+  const axisLabelX = MARGIN.left - 76;
   const { mode: nameMode, displayName, managerName } = useNameDisplay();
   const graphName = (manager, conf) => {
     const primary = displayName(manager, conf);
@@ -540,7 +546,7 @@ export default function WeeklyScoresBarChart({ afcManagers, nfcManagers, afcSeas
       parts.push(`<line x1="${MARGIN.left}" x2="${width - MARGIN.right}" y1="${ty}" y2="${ty}" stroke="${EXPORT.border}" stroke-opacity="0.5" stroke-width="1"/>`);
       parts.push(`<text x="${MARGIN.left - 10}" y="${ty}" text-anchor="end" dominant-baseline="middle" font-family="${EXPORT_SANS}" font-size="15" fill="${EXPORT.muted}">${Math.round(t)}</text>`);
     });
-    parts.push(`<text x="84" y="${MARGIN.top + plotH / 2}" text-anchor="middle" font-family="${EXPORT_SANS}" font-size="14" font-weight="700" fill="${EXPORT.muted}" transform="rotate(-90 84 ${MARGIN.top + plotH / 2})">Fantasy Points</text>`);
+    parts.push(`<text x="${axisLabelX}" y="${MARGIN.top + plotH / 2}" text-anchor="middle" font-family="${EXPORT_SANS}" font-size="14" font-weight="700" fill="${EXPORT.muted}" transform="rotate(-90 ${axisLabelX} ${MARGIN.top + plotH / 2})">Fantasy Points</text>`);
 
     if (sectionGuide) {
       const sectionLabelY = hasProjectedBars ? -30 : 14;
@@ -749,14 +755,14 @@ export default function WeeklyScoresBarChart({ afcManagers, nfcManagers, afcSeas
           />
         </div>
       </div>
-      <div className="overflow-x-auto scroll-thin">
+      <ScrollCue fadeVar="--surface">
         <svg
           ref={svgRef} viewBox={`0 0 ${width} ${HEIGHT}`} role="img" aria-label={`Week ${week} scores by team`}
           style={{ width, height: HEIGHT, fontFamily: DATA_FONT }}
         >
           <text
-            x={84} y={MARGIN.top + plotH / 2} textAnchor="middle" fontSize={12} fontWeight={700}
-            fill="var(--muted)" transform={`rotate(-90 84 ${MARGIN.top + plotH / 2})`}
+            x={axisLabelX} y={MARGIN.top + plotH / 2} textAnchor="middle" fontSize={12} fontWeight={700}
+            fill="var(--muted)" transform={`rotate(-90 ${axisLabelX} ${MARGIN.top + plotH / 2})`}
           >
             Fantasy Points
           </text>
@@ -976,7 +982,7 @@ export default function WeeklyScoresBarChart({ afcManagers, nfcManagers, afcSeas
             );
           })}
         </svg>
-      </div>
+      </ScrollCue>
 
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 mt-3 text-xs font-semibold">
         {legendItems.map(item => (

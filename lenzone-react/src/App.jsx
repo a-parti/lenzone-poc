@@ -25,7 +25,7 @@ import TeamName from './components/TeamName';
 const SeasonGridTab = lazy(() => import('./components/SeasonGridTab'));
 import PlayoffsTab, { PLAYOFF_WEEKS } from './components/PlayoffsTab';
 import TradeDeadlineBanner from './components/TradeDeadlineBanner';
-import HomeView from './components/HomeView';
+import ConfettiBurst from './components/Confetti';
 import WeeklyScoresBarChart from './components/WeeklyScoresBarChart';
 import CurrentWeekView from './components/CurrentWeekView';
 import CommandPalette from './components/CommandPalette';
@@ -310,9 +310,9 @@ function BadgeKey() {
     <p className="mt-2 text-[11px] leading-relaxed text-[var(--muted)] px-1">
       <span className="font-semibold text-[var(--text2)]">Badges: </span>
       {PRIZE_BADGES.map((b, i) => (
-        <span key={b.key} className="whitespace-nowrap">{i > 0 && ' · '}{b.emoji} {b.short}</span>
+        <React.Fragment key={b.key}>{i > 0 && ' · '}<span className="whitespace-nowrap">{b.emoji} {b.short}</span></React.Fragment>
       ))}
-      <span className="whitespace-nowrap"> · tap one for details</span>
+      {' · '}<span className="whitespace-nowrap">tap one for details</span>
     </p>
   );
 }
@@ -429,9 +429,10 @@ function PlayoffRace({ rows, conf }) {
           const clinched = row.playoffPct >= 100;
           const byeClinched = row.byePct >= 100;
           return (
-            <li key={team.manager} className={`flex items-center justify-between gap-2 px-4 py-2 text-sm ${team.seed === 6 ? 'border-b-2 !border-b-[var(--border2)]' : ''}`}>
+            <li key={team.manager} className={`flex min-h-[3.6rem] items-center justify-between gap-2 px-4 py-2 text-sm ${team.seed === 6 ? 'border-b-2 !border-b-[var(--border2)]' : ''}`}>
               <span className="flex items-center gap-2 min-w-0">
-                <SeedPill postseason={team} />
+                {/* Fixed-width seed column so every team name starts at the same left edge. */}
+                <span className="w-[6.5rem] shrink-0"><SeedPill postseason={team} /></span>
                 <span className="min-w-0">
                   <TeamName manager={team.manager} conf={conf} className="font-semibold" />
                   <span className="block text-[11px] text-[var(--muted)] tabular-nums">
@@ -653,7 +654,7 @@ function StandingsScopeToggle({ scope, onChange, target }) {
 
 // `compact` shows the one-line-per-team layout at every width (the side-by-side AFC/NFC view);
 // otherwise desktop gets the full stat table and phones the compact rows.
-const DRAMA_TITLE = 'Drama Meter: real-life drama (suspensions, legal trouble, fights, holdouts...) around the players on this roster. The Drama group under More stats and graphs lists every item and its source.';
+const DRAMA_TITLE = 'Drama Meter: real-life drama (suspensions, fines, fights, holdouts, trade demands, feuds, legal trouble) around the players on this roster. The Drama group under More stats and graphs lists every item and its source.';
 
 function StandingsTable({ conf, rows: standingRows, afcData, nfcData, latestCompletedWeek, headerExtra = null, compact = false, prizeBadges = null, dramaScores = null }) {
   const rows = dramaScores ? standingRows.map(r => ({ ...r, drama: dramaScores.get(`${r.conf}:${r.manager}`) ?? 0 })) : standingRows;
@@ -964,10 +965,12 @@ function mergeMatchupWeek(previous, week, pairs) {
   };
 }
 
-const VALID_TABS = new Set(["home", "currentWeek", "standings", "matchups", "playoffs", "myseason", "players", "memes", "teams", "charter"]);
+const VALID_TABS = new Set(["currentWeek", "standings", "matchups", "playoffs", "myseason", "players", "memes", "teams", "charter"]);
 // Old bookmarked hashes keep landing somewhere sensible after the navigation consolidation.
 const LEGACY_TAB_PARENTS = {
   // Graphs and trends live under Standings' "More stats".
+  // The old "who are you?" landing page is gone; the header picker replaced it.
+  home: "standings",
   graphs: "standings",
   trends: "standings",
   grid: "matchups",
@@ -1034,13 +1037,12 @@ export default function App() {
   // Below lg only one conference shows at a time; null means "your conference" (AFC if none).
   const [standingsConfPick, setStandingsConfPick] = useState(null);
   const [showStandingsRules, setShowStandingsRules] = useState(false);
-  // Back/forward browser navigation updates both the page and the bracket mode.
+  // Back/forward browser navigation updates the page.
   useEffect(() => {
     const handler = () => {
       const id = tabFromHash();
       if (id) setActiveTabState(id);
       if (rawTabFromHash() === "activity") setPlayersSubTab("activity");
-      setStandingsView(rawTabFromHash() === "playoffs" ? "playoffs" : "overview");
     };
     window.addEventListener('popstate', handler);
     return () => window.removeEventListener('popstate', handler);
@@ -1153,42 +1155,6 @@ export default function App() {
     setTeamBurst({ nonce: Date.now() });
     playTeamSound(manager);
   };
-  // Plays the remembered team's welcome sound every time you land on the Home tab -- a fresh page
-  // load (which starts on Home by default), and also every subsequent trip back to Home within the
-  // same session -- not just once ever, so a team that was already selected before still greets you
-  // each time you're back on the landing page. Browsers flatly block audio.play() before the page
-  // has seen ANY user gesture (click/key/touch) -- navigator.userActivation.hasBeenActive (Chrome/
-  // Edge) tells us whether that's already happened; where it's unsupported (Firefox/Safari) we just
-  // assume it hasn't and wait for one, which costs at most one extra click before the sound is
-  // heard rather than being silently swallowed forever like a bare on-mount call was.
-  // Keyed on activeTab ONLY (myTeamManager read from a ref, not a dependency) -- actively picking a
-  // team already plays its own sound via chooseMyTeam/triggerTeamEasterEgg, and that pick updates
-  // myTeamManager; if this effect also depended on myTeamManager it would re-fire a SECOND sound for
-  // that same click (the gesture-check branch fires immediately since a gesture just happened),
-  // doubling up. Landing on Home is the only thing that should trigger this one.
-  const myTeamManagerRef = useRef(myTeamManager);
-  useEffect(() => { myTeamManagerRef.current = myTeamManager; }, [myTeamManager]);
-  useEffect(() => {
-    if (activeTab !== "home") return;
-    const manager = myTeamManagerRef.current;
-    if (!manager) return;
-    if (typeof navigator !== 'undefined' && navigator.userActivation?.hasBeenActive) {
-      playTeamSound(manager);
-      return;
-    }
-    const events = ['pointerdown', 'keydown', 'touchstart'];
-    let fired = false;
-    const fire = () => {
-      if (fired) return;
-      fired = true;
-      playTeamSound(myTeamManagerRef.current);
-      events.forEach(e => window.removeEventListener(e, fire, true));
-    };
-    events.forEach(e => window.addEventListener(e, fire, true));
-    return () => events.forEach(e => window.removeEventListener(e, fire, true));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeTab]);
-
   const [afcSeason, setAfcSeason] = useState({ scoreByWeek: {}, scheduleByWeek: {}, rosterSnapshotByWeek: {}, latestCompletedWeek: 0 });
   const [nfcSeason, setNfcSeason] = useState({ scoreByWeek: {}, scheduleByWeek: {}, rosterSnapshotByWeek: {}, latestCompletedWeek: 0 });
   const [afcPostseason, setAfcPostseason] = useState({});
@@ -1397,13 +1363,17 @@ export default function App() {
   // indicator on rosters/players and the Home tab's This Week's Games panel.
   // Real weekly box-score stats for the My Season stat grid. Large, so only fetched once someone
   // opens that tab, and again only when another week completes.
-  const [seasonStats, setSeasonStats] = useState({ throughWeek: 0, byWeek: {} });
+  const [seasonStats, setSeasonStats] = useState({ throughWeek: 0, byWeek: {}, keySig: '' });
+  // The stat keys the league actually scores (non-zero weights), so every scored stat is kept.
+  const scoredStatKeys = [...new Set([afcData?.scoringSettings, nfcData?.scoringSettings]
+    .flatMap(s => Object.entries(s || {}).filter(([, v]) => Number(v) !== 0).map(([k]) => k)))].sort();
+  const scoredKeySig = scoredStatKeys.join(',');
   useEffect(() => {
-    if (activeTab !== 'myseason' || latestCompletedWeek < 1 || seasonStats.throughWeek === latestCompletedWeek) return;
+    if (activeTab !== 'myseason' || latestCompletedWeek < 1 || !scoredKeySig || (seasonStats.throughWeek === latestCompletedWeek && seasonStats.keySig === scoredKeySig)) return;
     let cancelled = false;
-    fetchSeasonStats(SEASON_YEAR, latestCompletedWeek).then(byWeek => { if (!cancelled) setSeasonStats({ throughWeek: latestCompletedWeek, byWeek }); });
+    fetchSeasonStats(SEASON_YEAR, latestCompletedWeek, scoredKeySig.split(',')).then(byWeek => { if (!cancelled) setSeasonStats({ throughWeek: latestCompletedWeek, byWeek, keySig: scoredKeySig }); });
     return () => { cancelled = true; };
-  }, [activeTab, latestCompletedWeek, seasonStats.throughWeek]);
+  }, [activeTab, latestCompletedWeek, seasonStats.throughWeek, seasonStats.keySig, scoredKeySig]);
   const [nflSchedule, setNflSchedule] = useState({ byTeamWeek: {}, games: [] });
   useEffect(() => {
     fetchNflSchedule(SEASON_YEAR).then(setNflSchedule);
@@ -1503,7 +1473,14 @@ export default function App() {
     setActiveTab("matchups");
   };
 
+  // "Just browsing": remember not to ask again on this device.
+  const [isGuest, setIsGuest] = useState(() => { try { return localStorage.getItem('lenzone_guest') === '1'; } catch { return false; } });
+  const continueAsGuest = () => {
+    try { localStorage.setItem('lenzone_guest', '1'); } catch { /* per-viewer convenience only */ }
+    setIsGuest(true);
+  };
   const chooseMyTeam = (manager) => {
+    setIsGuest(false);
     setMyTeamManager(manager);
     if (manager) localStorage.setItem('lenzone_my_team', manager);
     else localStorage.removeItem('lenzone_my_team');
@@ -2007,12 +1984,14 @@ export default function App() {
     <RosterModalProvider onOpen={playTeamSound}>
     <TeamDepthChartProvider>
     <MatchupPreviewProvider>
-    <div className={`min-h-screen sand-bg text-[var(--text)] p-4 md:p-8 ${activeTab === "home" ? "pb-8" : "pb-[calc(7rem+env(safe-area-inset-bottom))] md:pb-24"}`}>
+    <div className="min-h-screen sand-bg text-[var(--text)] p-4 md:p-8 pb-[calc(7rem+env(safe-area-inset-bottom))] md:pb-24">
+      {/* Confetti when anyone picks their team, wherever the picker is. */}
+      <div className="pointer-events-none fixed left-1/2 top-24 z-[70] h-0 w-0" aria-hidden="true"><ConfettiBurst burst={teamBurst} /></div>
       {showLoginModal && (
         <AdminLoginModal onClose={() => setShowLoginModal(false)} onSuccess={handleLoginSuccess} />
       )}
       <CommandPalette
-        tabs={[...tabs, { id: "players", label: "League", shortLabel: "League", icon: Users, keywords: "activity rosters draft player search" }]} onSelect={navigateToTab} open={commandPaletteOpen} setOpen={setCommandPaletteOpen}
+        tabs={[...tabs, { id: "players", label: "Rosters & Activity", shortLabel: "Rosters", icon: Users, keywords: "league activity trades waivers rosters draft player search" }]} onSelect={navigateToTab} open={commandPaletteOpen} setOpen={setCommandPaletteOpen}
         playersDB={playersDB} afcManagers={afcManagers} nfcManagers={nfcManagers}
       />
       <RosterModal
@@ -2047,8 +2026,8 @@ export default function App() {
         <header className="relative z-40 max-w-7xl mx-auto bg-[var(--surface)]/60 backdrop-blur-md border border-[var(--border)]/80 rounded-2xl px-3 sm:px-5 py-2 sm:py-3 mb-6 sm:mb-8 shadow-xl">
           <div ref={headerRowRef} className="flex items-center gap-x-3 sm:gap-x-4">
             <div className="group flex items-center gap-2 sm:gap-2.5 shrink-0">
-              <AnimatedLogo sizeClass="w-9 h-9 sm:w-[4.5rem] sm:h-[4.5rem]" onClick={() => setActiveTab("home")} />
-              <button type="button" onClick={() => setActiveTab("home")} className="text-left">
+              <AnimatedLogo sizeClass="w-9 h-9 sm:w-[4.5rem] sm:h-[4.5rem]" onClick={() => navigateToTab("standings")} />
+              <button type="button" onClick={() => navigateToTab("standings")} className="text-left">
                 <h1 className="lenzone-title font-display text-base min-[400px]:text-lg sm:text-[1.75rem] font-extrabold tracking-tight bg-clip-text text-transparent">
                   LENZONE 2026
                 </h1>
@@ -2132,37 +2111,31 @@ export default function App() {
           </div>
         )}
 
-        {/* A deep-linked reload landing directly on a non-Home tab (e.g. a bookmarked #standings
-            URL) would otherwise try to render that tab's real content against the still-empty
-            afcData/nfcData that exist for the one render before loadData's effect has even fired
-            -- gate everything except Home behind having loaded at least once instead, with an
-            explicit way back to the one tab that never needs league data to render. */}
-        {activeTab !== "home" && !hasLoadedOnce ? (
+        {/* First visit: the old "who are you?" landing page is a slim prompt instead. Picking a team
+            (here or in the header) plays the confetti; "Just browsing" hides it for good. */}
+        {hasLoadedOnce && !resolvedMyTeamManager && !isGuest && activeTab !== 'myseason' && (
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--accent)]/40 bg-[var(--accent)]/10 px-4 py-3">
+            <div>
+              <p className="font-display text-base font-extrabold text-[var(--text)]">Who are you?</p>
+              <p className="text-xs text-[var(--text2)]">Pick your team to personalize My Week and My Season.</p>
+            </div>
+            <div className="flex flex-wrap items-center gap-3">
+              <TeamPicker afcManagers={afcManagers} nfcManagers={nfcManagers} value={myTeamManager} onChange={chooseMyTeam} prefix={null} />
+              <button type="button" onClick={continueAsGuest} className="text-xs font-semibold text-[var(--text2)] underline decoration-dotted underline-offset-2 hover:text-[var(--text)]">Just browsing</button>
+            </div>
+          </div>
+        )}
+
+        {/* A deep-linked reload would otherwise try to render a tab's real content against the
+            still-empty afcData/nfcData that exist for the one render before loadData's effect has
+            even fired -- gate everything behind having loaded at least once. */}
+        {!hasLoadedOnce ? (
           <div className="space-y-4" aria-busy="true">
             <p className="text-sm text-[var(--muted)]">Loading league data&hellip;</p>
             <SkeletonRows rows={5} />
           </div>
         ) : (
         <Suspense fallback={<SkeletonRows rows={5} />}>
-        {/* TAB: HOME */}
-        {activeTab === "home" && (
-          <HomeView
-            afcManagers={afcManagers} nfcManagers={nfcManagers} myTeamManager={resolvedMyTeamManager}
-            afcStandings={hasStandingsData ? afcStandings : null} nfcStandings={hasStandingsData ? nfcStandings : null}
-            onChooseMyTeam={(manager) => {
-              chooseMyTeam(manager);
-              // Let the confetti play for a beat, then go straight to My Week.
-              window.setTimeout(() => navigateToTab('currentWeek'), 650);
-            }}
-            onGuest={() => {
-              chooseMyTeam(null);
-              try { localStorage.setItem('lenzone_guest', '1'); } catch { /* per-viewer convenience only */ }
-              navigateToTab('standings');
-            }}
-            teamBurst={teamBurst} settingsMenu={settingsMenu}
-          />
-        )}
-
         {/* TAB: CURRENT WEEK */}
         {activeTab === "currentWeek" && (
           <CurrentWeekView
@@ -2200,9 +2173,9 @@ export default function App() {
                 <button
                   type="button" onClick={() => navigateToTab("players")}
                   className="inline-flex items-center gap-2 rounded-full border px-4 py-2 text-sm font-extrabold transition-all border-[var(--border2)] bg-[var(--surface)] text-[var(--text)] hover:border-[var(--accent)] hover:text-[var(--accent)]"
-                  title="League activity, player search, rosters and the draft board"
+                  title="Trades and waiver activity, player search, every roster and the draft board"
                 >
-                  <Users className="w-4 h-4" /> League
+                  <Users className="w-4 h-4" /> Rosters &amp; Activity
                 </button>
                 <button
                   type="button" onClick={() => navigateToTab("playoffs")}
@@ -2365,7 +2338,7 @@ export default function App() {
               afcTransactions={afcTransactions} nfcTransactions={nfcTransactions}
               afcRosterIdMap={afcData.rosterIdMap} nfcRosterIdMap={nfcData.rosterIdMap}
               afcData={afcData} nfcData={nfcData} projectionsByWeek={weekProjectionsByWeek} nflByTeamWeek={nflSchedule.byTeamWeek}
-              weekStats={seasonStats.byWeek} statsLoaded={seasonStats.throughWeek === latestCompletedWeek}
+              weekStats={seasonStats.byWeek} statsLoaded={seasonStats.throughWeek === latestCompletedWeek && seasonStats.keySig === scoredKeySig}
             />
           </Suspense>
         )}

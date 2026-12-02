@@ -95,13 +95,19 @@ function BracketLogo({ manager }) {
     : <span className="playoff-team-logo-fallback" />;
 }
 
-function TeamRow({ team, score, placeholder, conf, activeManager, onHover, onSelect, winner }) {
+// Cards are a fixed size, and the PNG export re-flows text instead of clipping it, so very long names
+// are shortened here (the full name is in the tooltip and the click popup) to keep both layouts identical.
+const clip = (text, max) => (text && text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text);
+const NAME_MAX = 20;
+const SUBTEXT_MAX = 15;
+
+function TeamRow({ team, score, placeholder, conf, activeManager, onHover, onSelect, winner, loser }) {
   const { mode, displayName, managerName } = useNameDisplay();
   if (!team?.manager) {
     return (
       <div className="playoff-team-row playoff-team-placeholder">
         <span className="playoff-seed">—</span>
-        <span className="truncate">{placeholder || 'TBD'}</span>
+        <span className="min-w-0 leading-tight">{placeholder || 'TBD'}</span>
       </div>
     );
   }
@@ -117,24 +123,24 @@ function TeamRow({ team, score, placeholder, conf, activeManager, onHover, onSel
   return (
     <button
       type="button"
-      className={`playoff-team-row ${isActive ? 'is-highlighted' : ''} ${isDimmed ? 'is-dimmed' : ''}`}
+      className={`playoff-team-row ${isActive ? 'is-highlighted' : ''} ${isDimmed ? 'is-dimmed' : ''} ${winner ? 'is-winner' : ''} ${loser ? 'is-loser' : ''}`}
       onMouseEnter={() => onHover(teamKey)}
       onMouseLeave={() => onHover(null)}
       onFocus={() => onHover(teamKey)}
       onBlur={() => onHover(null)}
       onClick={() => onSelect(teamKey)}
-      title={`Highlight ${primary}'s bracket path`}
+      title={`${primary}${secondary && secondary !== primary ? ` (${secondary})` : ''} · click for details`}
     >
       <span className={`playoff-seed ${isPfWildcard ? 'is-pf-wildcard' : ''}`} title={isPfWildcard ? `Conference rank #${displayRank}; enters as the highest-PF wildcard` : `Conference rank #${displayRank}`}>
         #{displayRank}
       </span>
       <BracketLogo key={team.manager} manager={team.manager} />
       <span className="min-w-0 flex-1 text-left">
-        <span className="playoff-team-name">{primary}</span>
-        {secondary && secondary !== primary && <span className="playoff-team-secondary">{secondary}</span>}
+        <span className="playoff-team-name">{clip(primary, NAME_MAX)}</span>
+        {secondary && secondary !== primary && <span className="playoff-team-secondary">{clip(secondary, SUBTEXT_MAX)}</span>}
       </span>
       {winner && <Crown className="w-3.5 h-3.5 text-[var(--live)] shrink-0" aria-label="Advances" />}
-      {score != null && <span className="playoff-score">{score.toFixed(2)}</span>}
+      {score != null && <span className="playoff-score">{score.toFixed(1)}</span>}
     </button>
   );
 }
@@ -147,8 +153,9 @@ function MatchupCard({ game, conf, accent, activeManager, onHover, onSelect, pla
       : game.status === 'missing'
         ? 'Needs Sleeper update'
         : `Week ${game.week}`;
+  const decided = Boolean(game.advancing);
   return (
-    <div className={`playoff-matchup-card ${game.status === 'live' ? 'is-live' : ''}`} style={{ '--conf': accent }}>
+    <div className={`playoff-matchup-card ${game.status === 'live' ? 'is-live' : ''} ${game.status === 'final' ? 'is-final' : ''}`} style={{ '--conf': accent }}>
       <TeamRow
         team={game.teamA}
         score={game.scores?.[game.teamA?.manager]}
@@ -158,6 +165,7 @@ function MatchupCard({ game, conf, accent, activeManager, onHover, onSelect, pla
         onHover={onHover}
         onSelect={onSelect}
         winner={game.advancing?.manager === game.teamA?.manager}
+        loser={decided && game.advancing?.manager !== game.teamA?.manager && Boolean(game.teamA?.manager)}
       />
       <div className="playoff-matchup-divider" />
       <TeamRow
@@ -169,6 +177,7 @@ function MatchupCard({ game, conf, accent, activeManager, onHover, onSelect, pla
         onHover={onHover}
         onSelect={onSelect}
         winner={game.advancing?.manager === game.teamB?.manager}
+        loser={decided && game.advancing?.manager !== game.teamB?.manager && Boolean(game.teamB?.manager)}
       />
       <span className={`playoff-matchup-status status-${game.status}`}>{statusLabel}</span>
       {payouts && (
@@ -192,11 +201,11 @@ function ByeCard({ team, conf, accent, activeManager, onHover, onSelect }) {
 
 function ConnectorLines({ mirrored, accent, highlighted }) {
   return (
-    <svg className={`playoff-connectors ${highlighted ? 'is-highlighted' : ''}`} viewBox="0 0 600 520" preserveAspectRatio="none" aria-hidden="true" style={{ '--conf': accent, transform: mirrored ? 'scaleX(-1)' : undefined }}>
-      <path d="M180 75 H195 V128 H210 M180 180 H195 V128 H210" />
-      <path d="M180 340 H195 V393 H210 M180 445 H195 V393 H210" />
-      <path d="M390 128 H405 V260 H420 M390 393 H405 V260 H420" />
-      <path d="M590 260 H600" />
+    <svg className={`playoff-connectors ${highlighted ? 'is-highlighted' : ''}`} viewBox="0 0 544 496" preserveAspectRatio="none" aria-hidden="true" style={{ '--conf': accent, transform: mirrored ? 'scaleX(-1)' : undefined }}>
+      <path d="M172 51 H179 V104.5 H186 M172 156.5 H179 V104.5 H186" />
+      <path d="M172 316 H179 V368.5 H186 M172 421.5 H179 V368.5 H186" />
+      <path d="M358 104.5 H365 V236.5 H372 M358 368.5 H365 V236.5 H372" />
+      <path d="M544 236.5 H560" />
     </svg>
   );
 }
@@ -205,8 +214,8 @@ function ConferenceTree({ conf, bracket, mirrored, toilet, activeManager, onHove
   const accent = conf === 'NFC' ? 'var(--playoff-nfc)' : 'var(--playoff-afc)';
   const isHighlightedConference = activeManager?.startsWith(`${conf}:`);
   const positions = mirrored
-    ? { opening: '420px', second: '210px', final: '0px' }
-    : { opening: '0px', second: '210px', final: '420px' };
+    ? { opening: '372px', second: '186px', final: '0px' }
+    : { opening: '0px', second: '186px', final: '372px' };
   const advanceWord = toilet ? 'Loser' : 'Winner';
   const stages = [
     ['opening', `${conf} Quarterfinals`, 'Week 15'],
@@ -227,29 +236,29 @@ function ConferenceTree({ conf, bracket, mirrored, toilet, activeManager, onHove
       <div className="playoff-tree-canvas">
         <ConnectorLines mirrored={mirrored} accent={accent} highlighted={isHighlightedConference} />
         <div className="playoff-stage" style={{ left: positions.opening }}>
-          <div className="absolute inset-x-0 top-[49px]">
+          <div className="absolute inset-x-0" style={{ top: 18 }}>
             <ByeCard team={bracket.byes[0]} conf={conf} accent={accent} activeManager={activeManager} onHover={onHover} onSelect={onSelect} />
           </div>
-          <div className="absolute inset-x-0 top-[130px]">
+          <div className="absolute inset-x-0" style={{ top: 101 }}>
             <MatchupCard game={bracket.first[0]} conf={conf} accent={accent} activeManager={activeManager} onHover={onHover} onSelect={onSelect} />
           </div>
-          <div className="absolute inset-x-0 top-[314px]">
+          <div className="absolute inset-x-0" style={{ top: 283 }}>
             <ByeCard team={bracket.byes[1]} conf={conf} accent={accent} activeManager={activeManager} onHover={onHover} onSelect={onSelect} />
           </div>
-          <div className="absolute inset-x-0 top-[395px]">
+          <div className="absolute inset-x-0" style={{ top: 366 }}>
             <MatchupCard game={bracket.first[1]} conf={conf} accent={accent} activeManager={activeManager} onHover={onHover} onSelect={onSelect} />
           </div>
         </div>
         <div className="playoff-stage" style={{ left: positions.second }}>
-          <div className="absolute inset-x-0 top-[78px]">
+          <div className="absolute inset-x-0" style={{ top: 49 }}>
             <MatchupCard game={bracket.second[0]} conf={conf} accent={accent} activeManager={activeManager} onHover={onHover} onSelect={onSelect} placeholders={[`Seed ${bracket.byes[0]?.seed || '—'}`, `${advanceWord} ${bracket.first[0].teamA?.seed || '—'}/${bracket.first[0].teamB?.seed || '—'}`]} />
           </div>
-          <div className="absolute inset-x-0 top-[343px]">
+          <div className="absolute inset-x-0" style={{ top: 313 }}>
             <MatchupCard game={bracket.second[1]} conf={conf} accent={accent} activeManager={activeManager} onHover={onHover} onSelect={onSelect} placeholders={[`Seed ${bracket.byes[1]?.seed || '—'}`, `${advanceWord} ${bracket.first[1].teamA?.seed || '—'}/${bracket.first[1].teamB?.seed || '—'}`]} />
           </div>
         </div>
         <div className="playoff-stage" style={{ left: positions.final }}>
-          <div className="absolute inset-x-0 top-[210px]">
+          <div className="absolute inset-x-0" style={{ top: toilet ? 181 : 161 }}>
             <MatchupCard game={bracket.final} conf={conf} accent={accent} activeManager={activeManager} onHover={onHover} onSelect={onSelect} placeholders={[`${advanceWord} semifinal`, `${advanceWord} semifinal`]} payouts={!toilet} />
           </div>
         </div>
@@ -344,7 +353,7 @@ function MobileBracket({ afc, nfc, toilet, currentWeek, activeManager, onHover, 
   const advanceWord = toilet ? 'Loser' : 'Winner';
   const cardProps = { conf, accent, activeManager, onHover, onSelect };
   return (
-    <div className="playoff-mobile md:hidden space-y-4 px-3 pb-4" data-export-ignore="true">
+    <div className="playoff-mobile lg:hidden space-y-4 px-3 pb-4" data-export-ignore="true">
       <div className="flex rounded-xl border border-[var(--border)] bg-[var(--surface2)] p-1 gap-1" role="tablist" aria-label="Conference">
         {['NFC', 'AFC'].map(c => (
           <button key={c} type="button" role="tab" aria-selected={conf === c} onClick={() => setConf(c)}
@@ -480,10 +489,10 @@ function BracketSection({ toilet, afc, nfc, currentWeek, activeManager, onHover,
         </div>
         <MobileBracket afc={afc} nfc={nfc} toilet={toilet} currentWeek={currentWeek} activeManager={activeManager} onHover={onHover} onSelect={onSelect} overallPrize={overallPrize} />
         <button type="button" data-export-ignore="true" onClick={() => setShowFull(v => !v)}
-          className="md:hidden mx-3 mb-3 w-[calc(100%-1.5rem)] rounded-lg border border-[var(--border)] bg-[var(--surface2)] py-2 text-xs font-bold text-[var(--text2)]">
+          className="lg:hidden mx-3 mb-3 w-[calc(100%-1.5rem)] rounded-lg border border-[var(--border)] bg-[var(--surface2)] py-2 text-xs font-bold text-[var(--text2)]">
           {showFull ? 'Hide full bracket' : 'Show full bracket (scrolls sideways)'}
         </button>
-        <div className={`playoff-board-scroll ${showFull ? '' : 'hidden'} md:block`}>
+        <div className={`playoff-board-scroll ${showFull ? '' : 'hidden'} lg:block`}>
           <div className="playoff-board">
             <ConferenceTree conf="NFC" bracket={nfc} toilet={toilet} activeManager={activeManager} onHover={onHover} onSelect={onSelect} />
             <OverallChampion nfc={nfc} afc={afc} toilet={toilet} currentWeek={currentWeek} activeManager={activeManager} onHover={onHover} onSelect={onSelect} overallPrize={overallPrize} />

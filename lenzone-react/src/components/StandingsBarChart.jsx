@@ -7,6 +7,7 @@ import { useNameDisplay } from '../context/NameDisplayContext';
 import lenzoneLogoRing from '../assets/lenzone-logo-ring.png';
 import lenzoneLogoBall from '../assets/lenzone-logo-ball.png';
 import ExportControls from './ExportControls';
+import ScrollCue, { useNarrowScreen } from './ScrollCue';
 import useModuleExportTheme from '../hooks/useModuleExportTheme';
 
 // HEIGHT and the bottom margin leave room for a horizontal rank plus the rotated team-name block
@@ -17,7 +18,9 @@ const HEIGHT = 420;
 // (textAnchor="end" + a negative rotation), same reasoning as WeeklyScoresBarChart's own left
 // margin -- 56px was only ever enough for the y-axis ticks/label, nowhere near enough room for the
 // league's longest team name (e.g. "Justhereforthegroupchat") to swing left without clipping.
-const MARGIN = { top: 64, right: 58, bottom: 190, left: 185 };
+const MARGIN_BASE = { top: 64, right: 58, bottom: 190, left: 185 };
+// On a phone the 185px left gutter would eat most of the visible width, so it shrinks there.
+const MARGIN_NARROW_LEFT = 120;
 // PF owns the horizontal footprint: higher PF average literally gets a wider bar and a larger
 // x-axis slot. Each bar still has enough minimum width for a clear team badge.
 const BAR_GAP = 12;
@@ -65,6 +68,9 @@ function niceTicks(max, targetCount = 5) {
 //   only renders this mode for the ALL filter for exactly that reason.
 export default function StandingsBarChart({ afcStandings, nfcStandings, confFilter, logoMap, mode = "segregated", headerExtra = null }) {
   const [hovered, setHovered] = useState(null);
+  const narrow = useNarrowScreen();
+  const MARGIN = narrow ? { ...MARGIN_BASE, left: MARGIN_NARROW_LEFT } : MARGIN_BASE;
+  const axisLabelX = MARGIN.left - 35;
   const { mode: nameMode, displayName, managerName } = useNameDisplay();
   const graphName = (manager, conf) => {
     const primary = displayName(manager, conf);
@@ -249,7 +255,7 @@ export default function StandingsBarChart({ afcStandings, nfcStandings, confFilt
       parts.push(`<line x1="${MARGIN.left - 5}" x2="${MARGIN.left}" y1="${ty}" y2="${ty}" stroke="${EXPORT.border}" stroke-width="1"/>`);
       parts.push(`<text x="${MARGIN.left - 10}" y="${ty}" text-anchor="end" dominant-baseline="middle" font-family="${EXPORT_SANS}" font-size="13" fill="${EXPORT.muted}">${formatTick(t)}</text>`);
     });
-    parts.push(`<text x="150" y="${MARGIN.top + plotH / 2}" text-anchor="middle" font-family="${EXPORT_SANS}" font-size="13" font-weight="700" fill="${EXPORT.muted}" transform="rotate(-90 150 ${MARGIN.top + plotH / 2})">${PTS_LABEL}</text>`);
+    parts.push(`<text x="${axisLabelX}" y="${MARGIN.top + plotH / 2}" text-anchor="middle" font-family="${EXPORT_SANS}" font-size="13" font-weight="700" fill="${EXPORT.muted}" transform="rotate(-90 ${axisLabelX} ${MARGIN.top + plotH / 2})">${PTS_LABEL}</text>`);
 
     if (groupSpans.length > 1) {
       groupSpans.forEach(g => {
@@ -413,7 +419,7 @@ export default function StandingsBarChart({ afcStandings, nfcStandings, confFilt
       <p className="text-xs text-[var(--muted)] -mt-1 mb-3">
         Height = {PTS_LABEL} · Width = points per game
       </p>
-      <div className="overflow-x-auto scroll-thin">
+      <ScrollCue fadeVar="--surface">
         <svg
           viewBox={`0 0 ${width} ${HEIGHT}`} role="img" aria-label={`Standings ranked by ${PTS_LABEL}, with bar width showing PF average`}
           style={{ width, height: HEIGHT, fontFamily: DATA_FONT }}
@@ -428,8 +434,8 @@ export default function StandingsBarChart({ afcStandings, nfcStandings, confFilt
             </g>
           ))}
           <text
-            x={150} y={MARGIN.top + plotH / 2} textAnchor="middle" fontSize={12} fontWeight={700} fill="var(--muted)"
-            transform={`rotate(-90 150 ${MARGIN.top + plotH / 2})`}
+            x={axisLabelX} y={MARGIN.top + plotH / 2} textAnchor="middle" fontSize={12} fontWeight={700} fill="var(--muted)"
+            transform={`rotate(-90 ${axisLabelX} ${MARGIN.top + plotH / 2})`}
           >
             {PTS_LABEL}
           </text>
@@ -554,7 +560,7 @@ export default function StandingsBarChart({ afcStandings, nfcStandings, confFilt
           })}
 
         </svg>
-      </div>
+      </ScrollCue>
       <div className="flex items-center flex-wrap gap-4 mt-3 text-xs font-semibold">
         <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded-sm" style={{ backgroundColor: AFC_COLOR }} /> AFC</span>
         <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded-sm" style={{ backgroundColor: NFC_COLOR }} /> NFC</span>

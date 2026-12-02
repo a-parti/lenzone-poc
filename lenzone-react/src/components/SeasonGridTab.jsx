@@ -8,6 +8,7 @@ import TeamMiniLogo from './TeamMiniLogo';
 import lenzoneLogoRing from '../assets/lenzone-logo-ring.png';
 import lenzoneLogoBall from '../assets/lenzone-logo-ball.png';
 import ExportControls from './ExportControls';
+import ScrollCue from './ScrollCue';
 import useModuleExportTheme from '../hooks/useModuleExportTheme';
 import { readThemeTokens } from '../lib/themeTokens';
 import { STANDINGS_PTS } from '../lib/terms';
@@ -119,7 +120,11 @@ export default function SeasonGridTab({ afcSeason, nfcSeason, crossSchedule, afc
     const teamCol = container?.querySelector('th');
     if (!container || !th) return;
     const visibleWidth = container.clientWidth - (teamCol?.offsetWidth || 0);
-    const left = th.offsetLeft - (teamCol?.offsetWidth || 0) - (visibleWidth - th.offsetWidth) / 2;
+    // On a phone there is only room for one week, so snap it flush against the team column
+    // instead of centering it (centering leaves a half-hidden neighbouring week poking out).
+    const left = container.clientWidth < 640
+      ? th.offsetLeft - (teamCol?.offsetWidth || 0)
+      : th.offsetLeft - (teamCol?.offsetWidth || 0) - (visibleWidth - th.offsetWidth) / 2;
     container.scrollTo({ left: Math.max(0, left), behavior: 'auto' });
   }, [targetWeek, seasonWeeks, afcManagers.length, nfcManagers.length]);
   const [exporting, setExporting] = useState(false);
@@ -400,7 +405,10 @@ export default function SeasonGridTab({ afcSeason, nfcSeason, crossSchedule, afc
         />
       </div>
 
-      <div ref={scrollRef} className="schedule-grid-shell material-surface bg-[var(--surface)]/60 backdrop-blur-md border border-[var(--border)]/80 rounded-xl overflow-auto scroll-thin max-h-[75vh] flex items-start">
+      <ScrollCue
+        scrollerRef={scrollRef} fadeLeft={false} hint="Swipe sideways to see other weeks"
+        scrollerClassName="schedule-grid-shell material-surface bg-[var(--surface)]/60 backdrop-blur-md border border-[var(--border)]/80 rounded-xl overflow-y-auto scroll-thin max-h-[75vh] flex items-start"
+      >
         <table className="schedule-grid-table border-collapse text-xs">
           <thead>
             <tr>
@@ -455,7 +463,7 @@ export default function SeasonGridTab({ afcSeason, nfcSeason, crossSchedule, afc
             of the container's right edge, not just barely past it, giving plenty of room to pull a
             single week into isolated view. */}
         <div className="shrink-0" style={{ width: '60vw', minWidth: 320 }} aria-hidden="true" />
-      </div>
+      </ScrollCue>
     </div>
   );
 }
@@ -466,7 +474,9 @@ export default function SeasonGridTab({ afcSeason, nfcSeason, crossSchedule, afc
 // color-mix produces a genuinely opaque solid (no alpha channel) regardless of how faint the tint
 // looks, which a Tailwind `bg-color/opacity` utility can't guarantee here.
 function opaqueTint(pct) {
-  return pct > 0 ? { backgroundColor: `color-mix(in srgb, var(--accent) ${pct}%, var(--surface))` } : { backgroundColor: 'var(--surface)' };
+  // The soft right-edge shadow separates the frozen column from the week columns sliding under it.
+  const edge = { boxShadow: '4px 0 8px -4px rgba(0, 0, 0, 0.45)' };
+  return pct > 0 ? { ...edge, backgroundColor: `color-mix(in srgb, var(--accent) ${pct}%, var(--surface))` } : { ...edge, backgroundColor: 'var(--surface)' };
 }
 
 // W/L/T for `manager` in a given week against a given real opponent score, from that side's own

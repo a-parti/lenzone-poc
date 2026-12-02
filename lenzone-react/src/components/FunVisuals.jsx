@@ -1,6 +1,7 @@
 import React, { useMemo, useRef, useState } from 'react';
 import ExportControls from './ExportControls';
 import TeamMiniLogo from './TeamMiniLogo';
+import ScrollCue from './ScrollCue';
 import useElementPngExport from '../hooks/useElementPngExport';
 import { useNameDisplay } from '../context/NameDisplayContext';
 import { useMatchupPreview } from '../context/MatchupPreviewContext';
@@ -578,12 +579,12 @@ export function SeasonHeatMap({ heat, weeks }) {
   if (!weeks.length) return null;
   // All 24 teams in one table (heat is already league-wide), sorted by average heat.
   const table = (
-    <div className="min-w-0 overflow-x-auto scroll-thin">
+    <ScrollCue className="min-w-0" fadeVar="--surface" hint="Swipe sideways for more weeks">
       <table className="w-auto mx-auto border-separate" style={{ borderSpacing: 0 }} onMouseLeave={() => setHover(null)}>
         <thead>
           <tr>
-            <th />
-            <th />
+            <th className="hidden sm:table-cell" />
+            <th className="sticky left-0 z-10 bg-[var(--surface)]" />
             {weeks.map(w => (
               <th key={w} className={`text-[11px] font-semibold transition-colors ${hover?.week === w ? 'text-[var(--accent)]' : 'text-[var(--muted)]'}`}>Wk {w}</th>
             ))}
@@ -601,13 +602,13 @@ export function SeasonHeatMap({ heat, weeks }) {
                 className="transition-opacity duration-150"
                 style={{ opacity: dim ? 0.35 : 1 }}
               >
-                <td className="pr-1 py-[3px] border-b border-[var(--border)]/70">
+                <td className="hidden sm:table-cell pr-1 py-[3px] border-b border-[var(--border)]/70">
                   <ConfTag conf={t.conf} />
                 </td>
-                <td className="pr-2 py-[3px] border-b border-[var(--border)]/70">
+                <td className="sticky left-0 z-10 bg-[var(--surface)] pr-2 py-[3px] border-b border-[var(--border)]/70">
                   <button
                     type="button" onClick={() => openRoster(t.manager, t.conf)}
-                    className={`flex items-center gap-1.5 min-w-0 max-w-[11rem] rounded-xl px-1.5 py-0.5 transition-colors ${
+                    className={`flex items-center gap-1.5 min-w-0 max-w-[6.5rem] sm:max-w-[11rem] rounded-xl px-1.5 py-0.5 transition-colors ${
                       isHover ? 'bg-[var(--surface2)]' : ''
                     } ${isMe ? 'ring-2 ring-[var(--accent)]' : ''}`}
                   >
@@ -638,7 +639,7 @@ export function SeasonHeatMap({ heat, weeks }) {
           })}
         </tbody>
       </table>
-    </div>
+    </ScrollCue>
   );
   return (
     <FunCard

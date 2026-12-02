@@ -967,9 +967,26 @@ button.news-ticker-label {
     linear-gradient(155deg, var(--surface2), color-mix(in srgb, var(--surface) 82%, var(--bg)));
   box-shadow: 0 1px 0 rgba(255,255,255,.1) inset, 0 28px 60px -44px rgba(0,0,0,.85);
 }
-.playoff-board-scroll { overflow-x: auto; padding: 1.25rem; scrollbar-width: auto; scrollbar-color: var(--border2) transparent; }
-.playoff-board { width: 1450px; margin: 0 auto; display: grid; grid-template-columns: 600px 210px 600px; gap: 20px; align-items: center; }
-.playoff-conference-tree { width: 600px; }
+/* The board is laid out at one natural size (1240px wide) and scaled to whatever room the page gives
+   it, in steps, using container queries on the scroll area. Because the steps key off the container
+   (not the viewport), the PNG export -- which renders the board in a wider frame -- scales up the
+   same way, so the image and the page always match. Below the smallest step it scrolls sideways. */
+.playoff-board-scroll { container-type: inline-size; overflow-x: auto; padding: 1rem; scrollbar-width: auto; scrollbar-color: var(--border2) transparent; }
+.playoff-board { width: 1288px; margin: 0 auto; display: grid; grid-template-columns: 544px 168px 544px; gap: 16px; align-items: center; }
+@container (min-width: 1610px) { .playoff-board { zoom: 1.25; } }
+@container (min-width: 1546px) and (max-width: 1609.98px) { .playoff-board { zoom: 1.2; } }
+@container (min-width: 1417px) and (max-width: 1545.98px) { .playoff-board { zoom: 1.1; } }
+@container (min-width: 1288px) and (max-width: 1416.98px) { .playoff-board { zoom: 1; } }
+@container (min-width: 1224px) and (max-width: 1287.98px) { .playoff-board { zoom: .95; } }
+@container (min-width: 1159px) and (max-width: 1223.98px) { .playoff-board { zoom: .9; } }
+@container (min-width: 1095px) and (max-width: 1158.98px) { .playoff-board { zoom: .85; } }
+@container (min-width: 1030px) and (max-width: 1094.98px) { .playoff-board { zoom: .8; } }
+@container (min-width: 966px) and (max-width: 1029.98px) { .playoff-board { zoom: .75; } }
+@container (min-width: 902px) and (max-width: 965.98px) { .playoff-board { zoom: .7; } }
+@container (min-width: 837px) and (max-width: 901.98px) { .playoff-board { zoom: .65; } }
+@container (min-width: 773px) and (max-width: 836.98px) { .playoff-board { zoom: .6; } }
+@container (max-width: 772.98px) { .playoff-board { zoom: .55; } }
+.playoff-conference-tree { width: 544px; }
 .playoff-conf-heading {
   display: flex;
   align-items: center;
@@ -982,11 +999,11 @@ button.news-ticker-label {
   text-transform: uppercase;
 }
 .playoff-conf-dot { width: .65rem; height: .65rem; border-radius: 999px; background: var(--conf); box-shadow: 0 0 18px var(--conf); }
-.playoff-stage-headings { display: grid; grid-template-columns: repeat(3, 180px); gap: 30px; }
-.playoff-stage-headings > div { border-bottom: 2px solid color-mix(in srgb, var(--conf) 65%, var(--border)); padding: .35rem .2rem .55rem; }
-.playoff-stage-headings strong { display: block; color: var(--conf); font-size: .72rem; text-transform: uppercase; letter-spacing: .06em; }
-.playoff-stage-headings span { display: block; color: var(--muted); font-size: .66rem; margin-top: .1rem; }
-.playoff-tree-canvas { position: relative; width: 600px; height: 520px; }
+.playoff-stage-headings { display: grid; grid-template-columns: repeat(3, 172px); gap: 14px; }
+.playoff-stage-headings > div { border-bottom: 2px solid color-mix(in srgb, var(--conf) 65%, var(--border)); padding: .3rem .15rem .45rem; }
+.playoff-stage-headings strong { display: block; color: var(--conf); font-size: .75rem; font-weight: 900; text-transform: uppercase; letter-spacing: .05em; white-space: nowrap; }
+.playoff-stage-headings span { display: block; color: var(--muted); font-size: .72rem; margin-top: .05rem; }
+.playoff-tree-canvas { position: relative; width: 544px; height: 496px; }
 .playoff-tree-canvas::before {
   content: '';
   position: absolute;
@@ -999,18 +1016,20 @@ button.news-ticker-label {
     color-mix(in srgb, var(--surface) 28%, transparent);
   box-shadow: 0 0 28px -23px var(--conf), 0 1px 0 rgba(255,255,255,.05) inset;
 }
-.playoff-stage { position: absolute; top: 0; width: 180px; height: 520px; z-index: 2; }
-.playoff-connectors { position: absolute; inset: 0; z-index: 1; width: 600px; height: 520px; transform-origin: center; overflow: visible; }
-.playoff-connectors path { fill: none; stroke: color-mix(in srgb, var(--conf) 68%, var(--border)); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.playoff-stage { position: absolute; top: 0; width: 172px; height: 496px; z-index: 2; }
+.playoff-connectors { position: absolute; inset: 0; z-index: 1; width: 544px; height: 496px; transform-origin: center; overflow: visible; }
+.playoff-connectors path { fill: none; stroke: color-mix(in srgb, var(--conf) 68%, var(--border)); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
 .playoff-connectors.is-highlighted path {
   stroke: var(--conf);
-  stroke-width: 4;
+  stroke-width: 3.5;
   filter: drop-shadow(0 0 5px color-mix(in srgb, var(--conf) 72%, transparent));
 }
+/* Every card has a fixed height so the connector lines meet them exactly: a matchup is two 44px team
+   rows + a divider + a 22px status strip (111px); a bye is one row + a 22px label (66px). */
 .playoff-matchup-card,
 .playoff-bye-card {
   position: relative;
-  width: 180px;
+  width: 172px;
   overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--conf) 58%, var(--border));
   border-radius: .7rem;
@@ -1019,39 +1038,60 @@ button.news-ticker-label {
 }
 .playoff-matchup-card::before,
 .playoff-bye-card::before { content: ''; position: absolute; inset: 0 auto 0 0; width: 3px; background: var(--conf); opacity: .85; }
-.playoff-matchup-card.is-live { box-shadow: 0 0 0 2px color-mix(in srgb, var(--live) 45%, transparent), 0 0 24px -10px var(--live); }
+.playoff-matchup-card.is-live { box-shadow: 0 0 0 2px color-mix(in srgb, var(--live) 55%, transparent), 0 0 24px -8px var(--live); }
+.playoff-matchup-card.is-final { border-color: color-mix(in srgb, var(--conf) 40%, var(--border)); }
 .playoff-team-row {
   width: 100%;
-  min-height: 42px;
+  height: 44px;
   display: flex;
   align-items: center;
-  gap: .38rem;
-  padding: .38rem .45rem;
+  gap: .3rem;
+  padding: 0 .4rem 0 .45rem;
   color: var(--text);
   border-radius: .5rem;
 }
 button.playoff-team-row:hover { background: color-mix(in srgb, var(--conf) 13%, transparent); }
 .playoff-team-row.is-highlighted { background: color-mix(in srgb, var(--conf) 22%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--conf) 55%, transparent); }
 .playoff-team-row.is-dimmed { opacity: .3; filter: saturate(.45); }
-.playoff-team-placeholder { color: var(--muted); font-size: .68rem; font-style: italic; }
-.playoff-seed { width: 1.35rem; flex: 0 0 1.35rem; color: var(--conf); font-size: .66rem; font-weight: 900; text-align: center; }
-.playoff-seed.is-pf-wildcard { padding: .18rem .12rem; border: 1px solid color-mix(in srgb, var(--live) 60%, var(--border)); border-radius: .4rem; background: color-mix(in srgb, var(--live) 13%, var(--surface)); color: color-mix(in srgb, var(--live) 82%, var(--text)); line-height: 1; }
-.playoff-team-logo { width: 1.45rem; height: 1.45rem; flex: 0 0 1.45rem; border-radius: 999px; object-fit: cover; border: 1px solid color-mix(in srgb, var(--conf) 45%, var(--border)); }
-.playoff-team-logo-fallback { width: 1.45rem; height: 1.45rem; flex: 0 0 1.45rem; border-radius: 999px; background: color-mix(in srgb, var(--conf) 22%, var(--surface2)); }
-.playoff-team-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .68rem; font-weight: 850; line-height: 1.15; }
-.playoff-team-secondary { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: .12rem; color: var(--muted); font-size: .55rem; line-height: 1.1; }
-.playoff-score { flex: 0 0 auto; font-variant-numeric: tabular-nums; font-size: .62rem; font-weight: 900; }
-.playoff-matchup-divider { height: 1px; margin: 0 .45rem; background: var(--border); }
-.playoff-matchup-status { display: block; padding: .18rem .5rem .23rem; border-top: 1px solid var(--border); color: var(--muted); font-size: .5rem; font-weight: 800; text-align: right; text-transform: uppercase; letter-spacing: .06em; }
+/* Final games: the advancing team stands out, the other team recedes. */
+.playoff-team-row.is-winner { background: color-mix(in srgb, var(--pos) 11%, transparent); }
+.playoff-team-row.is-winner .playoff-score { color: var(--pos); }
+.playoff-team-row.is-loser { opacity: .62; }
+.playoff-team-row.is-loser .playoff-team-name { font-weight: 700; }
+.playoff-team-placeholder { color: var(--muted); font-size: .75rem; font-style: italic; }
+.playoff-team-placeholder .playoff-seed { color: var(--muted); background: transparent; }
+.playoff-seed {
+  min-width: 1.5rem;
+  flex: 0 0 auto;
+  padding: .2rem .2rem;
+  border-radius: .4rem;
+  background: color-mix(in srgb, var(--conf) 15%, var(--surface2));
+  color: var(--conf);
+  font-size: .7rem;
+  font-weight: 900;
+  line-height: 1;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.playoff-seed.is-pf-wildcard { border: 1px solid color-mix(in srgb, var(--live) 60%, var(--border)); background: color-mix(in srgb, var(--live) 14%, var(--surface)); color: color-mix(in srgb, var(--live) 82%, var(--text)); }
+.playoff-team-logo { width: 1.35rem; height: 1.35rem; flex: 0 0 1.35rem; border-radius: 999px; object-fit: cover; border: 1px solid color-mix(in srgb, var(--conf) 45%, var(--border)); }
+.playoff-team-logo-fallback { width: 1.35rem; height: 1.35rem; flex: 0 0 1.35rem; border-radius: 999px; background: color-mix(in srgb, var(--conf) 22%, var(--surface2)); }
+/* Names wrap onto a second line (the component shortens anything longer than ~18 characters, so a name
+   never needs a third line -- the PNG export re-flows text rather than clipping it). */
+.playoff-team-name { display: block; overflow-wrap: anywhere; font-size: .78rem; font-weight: 850; line-height: 1.12; }
+.playoff-team-secondary { display: block; margin-top: .08rem; color: var(--muted); font-size: .69rem; line-height: 1.05; white-space: nowrap; }
+.playoff-score { flex: 0 0 auto; font-variant-numeric: tabular-nums; font-size: .78rem; font-weight: 900; }
+.playoff-matchup-divider { height: 1px; margin: 0 .5rem; background: var(--border); }
+.playoff-matchup-status { display: flex; align-items: center; justify-content: flex-end; gap: .35rem; height: 22px; padding: 0 .55rem; border-top: 1px solid var(--border); color: var(--muted); font-size: .69rem; font-weight: 800; text-transform: uppercase; letter-spacing: .05em; }
 .playoff-matchup-status.status-live { color: var(--live); }
+.playoff-matchup-status.status-live::before { content: ''; width: .45rem; height: .45rem; border-radius: 999px; background: var(--live); box-shadow: 0 0 0 3px color-mix(in srgb, var(--live) 25%, transparent); }
 .playoff-matchup-status.status-final { color: var(--pos); }
 .playoff-matchup-status.status-missing { color: var(--neg); }
 .playoff-matchup-prizes { display: grid; grid-template-columns: 1fr 1fr; border-top: 1px solid color-mix(in srgb, var(--conf) 38%, var(--border)); background: color-mix(in srgb, var(--conf) 8%, var(--surface)); }
-.playoff-matchup-prizes span { padding: .34rem .18rem; color: var(--muted); font-size: .43rem; font-weight: 800; line-height: 1.2; text-align: center; text-transform: uppercase; letter-spacing: .035em; }
+.playoff-matchup-prizes span { padding: .35rem .2rem; color: var(--muted); font-size: .69rem; font-weight: 800; line-height: 1.2; text-align: center; text-transform: uppercase; letter-spacing: .03em; }
 .playoff-matchup-prizes span + span { border-left: 1px solid color-mix(in srgb, var(--conf) 30%, var(--border)); }
-.playoff-matchup-prizes strong { display: block; margin-bottom: .08rem; color: var(--conf); font-size: .64rem; font-weight: 950; letter-spacing: 0; }
-.playoff-bye-card { padding-bottom: .2rem; }
-.playoff-bye-label { display: block; padding: 0 .5rem .25rem; color: var(--conf); font-size: .49rem; font-weight: 850; text-align: right; text-transform: uppercase; letter-spacing: .06em; }
+.playoff-matchup-prizes strong { display: block; margin-bottom: .05rem; color: var(--conf); font-size: .88rem; font-weight: 950; letter-spacing: 0; }
+.playoff-bye-label { display: flex; align-items: center; justify-content: flex-end; height: 22px; padding: 0 .55rem; border-top: 1px solid var(--border); color: var(--conf); font-size: .69rem; font-weight: 850; text-transform: uppercase; letter-spacing: .05em; }
 .playoff-overall-card {
   position: relative;
   z-index: 3;
@@ -1060,7 +1100,7 @@ button.playoff-team-row:hover { background: color-mix(in srgb, var(--conf) 13%, 
   align-items: center;
   justify-content: center;
   min-height: 245px;
-  padding: 1rem .75rem;
+  padding: 1rem .6rem;
   border: 1px solid color-mix(in srgb, var(--accent) 52%, var(--border));
   border-radius: 1rem;
   background:
@@ -1070,19 +1110,20 @@ button.playoff-team-row:hover { background: color-mix(in srgb, var(--conf) 13%, 
   text-align: center;
 }
 .playoff-overall-icon { width: 2.8rem; height: 2.8rem; display: grid; place-items: center; margin-bottom: .5rem; border-radius: 999px; background: color-mix(in srgb, var(--accent) 18%, var(--surface2)); color: var(--accent); font-size: 1.4rem; }
-.playoff-overall-kicker { color: var(--accent); font-size: .58rem; font-weight: 900; letter-spacing: .14em; text-transform: uppercase; }
-.playoff-overall-card h3 { margin-top: .2rem; font-family: 'Playfair Display', Georgia, serif; font-size: 1rem; font-weight: 900; line-height: 1.1; }
-.playoff-overall-card p { margin-top: .7rem; color: var(--muted); font-size: .56rem; line-height: 1.35; }
+.playoff-overall-kicker { color: var(--accent); font-size: .69rem; font-weight: 900; letter-spacing: .14em; text-transform: uppercase; }
+.playoff-overall-card h3 { margin-top: .2rem; font-family: 'Playfair Display', Georgia, serif; font-size: 1.1rem; font-weight: 900; line-height: 1.1; }
+.playoff-overall-card p { margin-top: .7rem; color: var(--muted); font-size: .69rem; line-height: 1.35; }
 .playoff-overall-card .playoff-team-row { background: var(--surface); border: 1px solid var(--border); }
 .playoff-overall-prize { width: 100%; margin-top: .65rem; padding: .55rem; border: 1px solid color-mix(in srgb, var(--accent) 42%, var(--border)); border-radius: .7rem; background: color-mix(in srgb, var(--accent) 9%, var(--surface)); }
-.playoff-overall-prize > strong { display: block; color: var(--accent); font-size: 1.35rem; font-weight: 950; line-height: 1; font-variant-numeric: tabular-nums; }
-.playoff-overall-prize > span { display: block; margin-top: .16rem; color: var(--text2); font-size: .5rem; font-weight: 900; letter-spacing: .08em; text-transform: uppercase; }
-.playoff-overall-prize > small { display: flex; align-items: center; justify-content: center; gap: .25rem; margin-top: .35rem; padding-top: .35rem; border-top: 1px solid var(--border); color: var(--live); font-size: .52rem; font-weight: 850; }
+.playoff-overall-prize > strong { display: block; color: var(--accent); font-size: 1.45rem; font-weight: 950; line-height: 1; font-variant-numeric: tabular-nums; }
+.playoff-overall-prize > span { display: block; margin-top: .16rem; color: var(--text2); font-size: .69rem; font-weight: 900; letter-spacing: .04em; text-transform: uppercase; white-space: nowrap; }
+.playoff-overall-prize > small { display: flex; align-items: center; justify-content: center; gap: .25rem; margin-top: .35rem; padding-top: .35rem; border-top: 1px solid var(--border); color: var(--live); font-size: .69rem; font-weight: 850; white-space: nowrap; }
+.playoff-overall-prize > small svg { flex: 0 0 auto; width: .85rem; height: .85rem; }
 .playoff-footnote { display: flex; align-items: flex-start; gap: .55rem; padding: .8rem 1.25rem 1rem; border-top: 1px solid var(--border); color: var(--muted); font-size: .75rem; font-style: italic; }
 .playoff-footnote svg { flex: 0 0 auto; margin-top: .12rem; color: var(--accent); }
 .toilet-consequences { width: 100%; margin-top: .65rem; overflow: hidden; border: 1px solid color-mix(in srgb, var(--playoff-afc) 38%, var(--border)); border-radius: .7rem; background: color-mix(in srgb, var(--playoff-afc) 7%, var(--surface)); text-align: left; }
-.toilet-consequences > span { display: block; padding: .38rem .48rem; color: var(--playoff-afc); border-bottom: 1px solid var(--border); font-size: .47rem; font-weight: 900; letter-spacing: .08em; text-align: center; text-transform: uppercase; }
-.toilet-consequences > small { display: flex; align-items: center; gap: .3rem; padding: .3rem .45rem; color: var(--text2); font-size: .5rem; font-weight: 750; }
+.toilet-consequences > span { display: block; padding: .38rem .48rem; color: var(--playoff-afc); border-bottom: 1px solid var(--border); font-size: .69rem; font-weight: 900; letter-spacing: .08em; text-align: center; text-transform: uppercase; }
+.toilet-consequences > small { display: flex; align-items: center; gap: .3rem; padding: .3rem .45rem; color: var(--text2); font-size: .72rem; font-weight: 750; }
 .toilet-consequences > small + small { border-top: 1px solid var(--border); }
 .toilet-consequences svg { color: var(--playoff-afc); flex: 0 0 auto; }
 
@@ -1173,17 +1214,17 @@ button.playoff-team-row:hover { background: color-mix(in srgb, var(--conf) 13%, 
     var(--surface);
 }
 .wine-calculator-copy > p { max-width: 42rem; color: var(--text2); font-size: .72rem; line-height: 1.5; }
-.wine-calculator-copy > small { display: block; margin-top: .45rem; color: var(--muted); font-size: .56rem; }
+.wine-calculator-copy > small { display: block; margin-top: .45rem; color: var(--muted); font-size: .72rem; }
 .wine-stepper { display: flex; align-items: center; gap: .7rem; }
 .wine-stepper button { width: 2.2rem; height: 2.2rem; display: grid; place-items: center; border: 1px solid var(--border2); border-radius: 999px; background: var(--surface2); color: var(--text); }
 .wine-stepper button:hover:not(:disabled) { border-color: var(--coral); color: var(--coral); transform: scale(1.05); }
 .wine-stepper button:disabled { opacity: .3; cursor: not-allowed; }
 .wine-stepper > div { min-width: 4.5rem; text-align: center; }
 .wine-stepper strong { display: block; font-size: 1.7rem; line-height: 1; font-variant-numeric: tabular-nums; }
-.wine-stepper span { display: block; margin-top: .2rem; color: var(--muted); font-size: .55rem; }
+.wine-stepper span { display: block; margin-top: .2rem; color: var(--muted); font-size: .72rem; }
 .wine-results { display: grid; grid-template-columns: 1fr 1fr; gap: .55rem; }
 .wine-results > div { padding: .7rem; border: 1px solid var(--border); border-radius: .75rem; background: var(--surface2); }
-.wine-results span { display: block; color: var(--muted); font-size: .52rem; font-weight: 800; text-transform: uppercase; }
+.wine-results span { display: block; color: var(--muted); font-size: .7rem; font-weight: 800; text-transform: uppercase; }
 .wine-results strong { display: block; margin-top: .15rem; color: var(--text); font-size: 1rem; font-weight: 950; font-variant-numeric: tabular-nums; }
 .toilet-prizes { padding: 1.2rem; border: 1px solid color-mix(in srgb, var(--playoff-afc) 35%, var(--border)); border-radius: 1rem; background: linear-gradient(155deg, var(--surface2), var(--surface)); }
 .toilet-emoji { font-size: 1.7rem !important; letter-spacing: 0 !important; }
@@ -1643,5 +1684,5 @@ html[data-playoffs="nfc"] [data-mode] { --accent: var(--nfc); --accent-ink: var(
 .playoff-mobile .playoff-bye-card { width: 100%; }
 .playoff-mobile .playoff-overall-card { width: 100%; }
 .playoff-mobile-round { display: flex; align-items: baseline; justify-content: space-between; border-bottom: 2px solid color-mix(in srgb, var(--conf) 65%, var(--border)); padding: .2rem .1rem .4rem; }
-.playoff-mobile-round strong { color: var(--conf); font-size: .72rem; text-transform: uppercase; letter-spacing: .06em; }
-.playoff-mobile-round span { color: var(--muted); font-size: .68rem; }
+.playoff-mobile-round strong { color: var(--conf); font-size: .78rem; text-transform: uppercase; letter-spacing: .06em; }
+.playoff-mobile-round span { color: var(--muted); font-size: .72rem; }

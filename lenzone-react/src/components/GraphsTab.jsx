@@ -1,4 +1,5 @@
-import React, { useState, lazy, Suspense } from 'react';
+import React, { useState, useEffect, lazy, Suspense } from 'react';
+import ScrollCue from './ScrollCue';
 import { LuckOfTheWeek, BoomOrBust, LuckMeter, SeasonHeatMap, FleeceMeter, SitStartMeter, PlayerBoomBustMeter, SeasonBoomOrBustMeter, WaiverWireMeter, DraftValueMeter } from './FunVisuals';
 import { SkeletonRows } from './shared';
 import DramaTab from './DramaTab';
@@ -33,10 +34,20 @@ export default function GraphsTab({
     window.history.replaceState(null, '', `#graphs?view=${key}`);
   };
   const loading = playersLoading ? <SkeletonRows rows={5} /> : null;
+  // The Weekly chip opens on the latest finished week instead of an unfinished current week; the
+  // selector still lets you pick any week (including an unfinished one) afterwards.
+  useEffect(() => {
+    if (group === 'weekly' && !isWeekFinal && latestCompletedWeek >= 1 && selectedWeek !== latestCompletedWeek) {
+      onSelectWeek(latestCompletedWeek);
+    }
+    // Only when the chip is opened, not on every week change, so a manual pick sticks.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [group]);
 
   return (
     <div className="mx-auto w-full max-w-7xl space-y-4">
-      <div role="tablist" aria-label="Graphs" className="flex gap-1.5 overflow-x-auto pb-1 scroll-thin">
+      <ScrollCue fadeVar="--bg" scrollerClassName="scroll-thin pb-1" hint="Swipe for more graphs" scrollerProps={{ role: 'tablist', 'aria-label': 'Graphs' }}>
+       <div className="flex gap-1.5 w-max pr-6">
         {GROUPS.map(g => (
           <button key={g.key} type="button" role="tab" aria-selected={group === g.key} onClick={() => choose(g.key)}
             className={`shrink-0 rounded-full border px-3.5 py-1.5 text-sm font-bold transition-colors ${group === g.key
@@ -45,7 +56,8 @@ export default function GraphsTab({
             {g.label}
           </button>
         ))}
-      </div>
+       </div>
+      </ScrollCue>
 
       {group === 'luck' && <LuckMeter luck={luck} />}
       {group === 'drama' && <DramaTab board={drama} />}

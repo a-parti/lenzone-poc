@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef, lazy, Suspense } from 'react';
-import { Trophy, Swords, Megaphone, RefreshCw, X, Activity, ListOrdered, Users, Calendar, Search, GitBranch, Copy, Check, Info } from 'lucide-react';
+import { Trophy, Swords, Megaphone, RefreshCw, X, Activity, ListOrdered, Users, Calendar, Search, GitBranch, Copy, Check, Info, Sparkles } from 'lucide-react';
 import AnimatedLogo from './components/AnimatedLogo';
 import { CONF_STYLES } from './lib/theme';
 import {
@@ -50,6 +50,7 @@ import { PlayerPhotoProvider } from './context/PlayerPhotoContext';
 import { NameDisplayProvider, useNameDisplay } from './context/NameDisplayContext';
 import { buildConferenceColorMap, buildConferenceHexColorMap, getDraftSlotMap } from './lib/teamColors';
 const GraphsTab = lazy(() => import('./components/GraphsTab'));
+const MySeasonTab = lazy(() => import('./components/MySeasonTab'));
 const MemesTab = lazy(() => import('./components/MemesTab'));
 // The Memes (🌶️) tab is switched off for everyone; set to true to bring it back.
 const MEMES_ENABLED = false;
@@ -958,7 +959,7 @@ function mergeMatchupWeek(previous, week, pairs) {
   };
 }
 
-const VALID_TABS = new Set(["home", "currentWeek", "standings", "matchups", "playoffs", "players", "memes", "teams", "charter"]);
+const VALID_TABS = new Set(["home", "currentWeek", "standings", "matchups", "playoffs", "season", "players", "memes", "teams", "charter"]);
 // Old bookmarked hashes keep landing somewhere sensible after the navigation consolidation.
 const LEGACY_TAB_PARENTS = {
   // Graphs and trends live under Standings' "More stats".
@@ -1962,6 +1963,7 @@ export default function App() {
     { id: "matchups", label: "Matchups", shortLabel: "Matchups", icon: Swords },
     // League (id "players") lives under Standings now; Playoffs took its nav spot.
     { id: "playoffs", label: "Playoffs", shortLabel: "Playoffs", icon: GitBranch },
+    { id: "season", label: "My Season", shortLabel: "My Season", icon: Sparkles, keywords: "season review wrapped stats highlights" },
     // Memes is labeled with just the emoji (no icon); ariaLabel and keywords keep it findable.
     ...(MEMES_ENABLED ? [{ id: "memes", label: "🌶️", shortLabel: "🌶️", ariaLabel: "Memes", keywords: "memes gifs spicy" }] : []),
     ...(isAdmin ? [{ id: "teams", label: "MS Teams Broadcast", shortLabel: "Broadcast", icon: Megaphone }] : [])
@@ -2332,6 +2334,21 @@ export default function App() {
               </>
             )}
           </div>
+        )}
+
+        {/* TAB: MY SEASON -- one team's season so far: highlights, quick hits, week-by-week detail. */}
+        {activeTab === "season" && (
+          <Suspense fallback={<SkeletonRows rows={5} />}>
+            <MySeasonTab
+              team={resolvedMyTeamManager} onPickTeam={chooseMyTeam}
+              afcManagers={afcManagers} nfcManagers={nfcManagers}
+              latestCompletedWeek={latestCompletedWeek} seasonWeeks={SEASON_WEEKS}
+              afcSeason={afcSeason} nfcSeason={nfcSeason} schedule={schedule}
+              standings={[...afcStandings, ...nfcStandings]}
+              luck={funLuck} boomBust={funBoomBust} seasonBoom={funSeasonBoom} sitStart={funSitStart}
+              waiver={funWaiver} fleece={funFleece} prizes={prizeBadges} benchByWeek={funBenchByWeek} drama={dramaBoard}
+            />
+          </Suspense>
         )}
 
         {/* TAB: MATCHUPS -- the week's games (tap one for both lineups), the scores chart, then the

@@ -13,12 +13,14 @@ import history from '../data/drama/history.json';
 const RULES = [
   { tag: 'Legal', points: 6, re: /\b(arrest\w*|charged with|indict\w*|lawsuit|sued|sues|convicted|conviction|sentenced|pleaded (guilty|no contest)|pleads (guilty|no contest)|plea deal|arraign\w*|civil suit|court (case|date|appearance|hearing)|goes? to trial|on trial|probation)\b/i },
   { tag: 'Suspended', points: 5, re: /\bsuspen(d|ded|sion|sions)\b/i },
-  { tag: 'Fight', points: 5, re: /\b(fight|fights|fought|punch|punched|brawl|altercation|scuffle|spit|spat on|bit|bites?|biting)\b/i },
+  // Everyday words ("a bit of", "punched in a score", "fight for touches") are not fights, so this
+  // only matches phrases that describe an actual physical altercation.
+  { tag: 'Fight', points: 5, re: /\b(brawl|altercation|scuffle|fistfight|spat on|got into a fight|in a fight|(?:fights?|fighting|fought) with|(?:threw|throws|throwing) a punch|punched (?:a|an|his|the|him|her) (?:player|teammate|opponent|coach|fan|photographer|man|woman|referee|official|him|her))\b/i },
   { tag: 'Ejected', points: 4, re: /\bejected|ejection\b/i },
   { tag: 'Holdout', points: 4, re: /\bhold-?outs?\b|\bholds? out\b|\bholding out\b/i },
   { tag: 'Trade demand', points: 4, re: /\btrade (request|demand)|\brequests? (a )?trade|\bwants? out\b|\bseeking a trade\b/i },
   { tag: 'Fined', points: 3, re: /\bfined\b/i },
-  { tag: 'Feud', points: 3, re: /\b(feud|feuding|controvers\w*|calls? out|called out|criticiz\w*|rips|blasts|unhappy|frustrat\w*|heated|argu\w*)\b/i },
+  { tag: 'Feud', points: 3, re: /\b(feud|feuding|controvers\w*|calls? out|called out|criticiz\w*|unhappy with)\b/i },
   { tag: 'Benched', points: 2, re: /\b(benched|benching|demoted|scratched)\b/i }
 ];
 
@@ -32,7 +34,16 @@ const PLAYER_CAP = 10;
 
 export function classify(text) {
   const rule = RULES.find(r => r.re.test(text || ''));
-  return rule ? { tag: rule.tag, points: rule.points } : null;
+  return rule ? { tag: rule.tag, points: rule.points, at: text.search(rule.re) } : null;
+}
+
+// A note's text often mentions teammates ("Dobbins is suspended... but Coleman has emerged"), so a
+// sentence only counts for a player if his own name comes before the matched phrase.
+const NAME_SUFFIX = /^(jr\.?|sr\.?|ii|iii|iv|v)$/i;
+function namesPlayerFirst(sentence, playerName, hit) {
+  const last = playerName.split(' ').filter(t => !NAME_SUFFIX.test(t)).pop();
+  const at = last ? sentence.toLowerCase().indexOf(last.toLowerCase()) : -1;
+  return at !== -1 && at < hit.at;
 }
 
 // One row per fantasy team with its dramatic players, most drama first. Teams with none score 0.
@@ -55,9 +66,12 @@ export function buildDramaBoard({ rosters, playersDB, headlines, notes }) {
       (headlines || [])
         .filter(h => (h.athletes || []).some(a => a.toLowerCase() === label.name.toLowerCase()))
         .forEach(h => { const c = classify(h.headline); if (c) add(c.tag, c.points, h.headline, h.link, 'ESPN'); });
+      // A note is scored on the exact sentence that matched, and that sentence is what gets shown,
+      // so the evidence on screen is always the evidence behind the points.
       const note = notes?.[label.name];
-      const noteHit = note && classify(`${note.headline || ''} ${note.text || ''}`);
-      if (noteHit) add(noteHit.tag, noteHit.points, note.headline || note.text, note.link, note.source || 'ESPN');
+      const noteSentence = note && [note.headline, ...(note.text || '').split(/(?<=[.!?])\s+/)]
+        .find(s => { const c = s && classify(s); return c && namesPlayerFirst(s, label.name, c); });
+      if (noteSentence) { const c = classify(noteSentence); add(c.tag, c.points, noteSentence, note.link, note.source || 'ESPN'); }
 
       (history[label.name] || []).filter(validHistory)
         .forEach(h => add(h.tag, TAG_POINTS[h.tag], h.summary, h.sourceUrl, h.sourceName || 'source', h.date));

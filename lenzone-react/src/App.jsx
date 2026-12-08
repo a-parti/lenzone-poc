@@ -414,8 +414,23 @@ function SeedPill({ postseason, conf }) {
 //   who holds it and how far the rest trail.
 const LAST_SPOT_LP_RANGE = 3;
 const SCENARIO_TONE = { pos: 'text-[var(--pos)]', live: 'text-[var(--live)]', muted: 'text-[var(--muted)]' };
-const bestLabel = r => (r == null ? '—' : r <= 5 ? `#${r}` : 'WC');
-const worstLabel = r => (r == null ? '—' : r <= 5 ? `#${r}` : 'Out');
+// Seed plus what it means: #1-#2 get a bye, #3-#5 are in, beyond that it's the PF wild card or out.
+// Outside the top 5 the seed is 6 (the PF wild card) or 7-12 (Toilet Bowl, in LP order). The worst seed
+// is the team's LP position (never 6, since that is the wild card). If a team ranked below it were to take
+// the wild card on PF it would slide one more spot; that is rare and not counted, but the footnote says so.
+const worstSeed = r => (r <= 5 ? r : Math.max(7, Math.min(12, r)));
+const seedChip = (r, worst) => {
+  if (r == null) return { main: '—', sub: '', tone: 'text-[var(--muted)]' };
+  if (r <= 2) return { main: `#${r}`, sub: 'Bye', tone: 'text-[var(--pos)]' };
+  if (r <= 5) return { main: `#${r}`, sub: 'In', tone: 'text-[var(--accent)]' };
+  return worst ? { main: `#${worstSeed(r)}`, sub: 'Toilet Bowl', tone: 'text-[var(--muted)]' } : { main: 'WC', sub: 'via PF', tone: 'text-[var(--live)]' };
+};
+const bestLabel = r => { const c = seedChip(r, false); return c.sub ? `${c.main} ${c.sub}` : c.main; };
+const worstLabel = r => { const c = seedChip(r, true); return c.sub ? `${c.main} ${c.sub}` : c.main; };
+const SeedChip = ({ rank, worst }) => {
+  const c = seedChip(rank, worst);
+  return <span className={`hidden sm:block w-[4.25rem] shrink-0 text-right leading-tight ${c.tone}`}><b className="block text-sm tabular-nums">{c.main}</b><span className="block text-[10px] font-semibold uppercase">{c.sub}</span></span>;
+};
 // Numbers sort high-to-low the first time; seed, best, worst and name sort low-to-high.
 const RACE_COLUMNS = {
   seed: 'asc', team: 'asc', lp: 'desc', pf: 'desc', best: 'asc', worst: 'asc', playoffPct: 'desc', byePct: 'desc'
@@ -479,8 +494,7 @@ function PlayoffRace({ rows, conf, latestCompletedWeek, scenarios }) {
     );
   };
   const stat = 'hidden sm:block w-14 shrink-0 text-right tabular-nums text-sm text-[var(--text2)]';
-  const range = 'hidden sm:block w-11 shrink-0 text-right tabular-nums text-sm font-semibold';
-
+  
   const gameName = (g) => (
     <>{g.winner} <span className="text-[var(--muted)]">over</span> {g.loser} <span className="text-[var(--muted)]">(wk {g.week})</span></>
   );
@@ -492,51 +506,142 @@ function PlayoffRace({ rows, conf, latestCompletedWeek, scenarios }) {
   };
   const comboResult = c => {
     if (c.maxRank <= 5) return { text: `in, ${c.minRank === c.maxRank ? `seed #${c.minRank}` : `seed #${c.minRank} to #${c.maxRank}`}`, tone: 'pos' };
-    if (c.minRank <= 5) return { text: `needs help: seed #${c.minRank} at best, out of the top 5 at worst`, tone: 'live' };
-    return { text: 'out of the top 5, wild card on PF only', tone: 'muted' };
+    if (c.minRank <= 5) return { text: `needs help: seed #${c.minRank} at best, seed #${worstSeed(c.maxRank)} (Toilet Bowl) at worst`, tone: 'live' };
+    return { text: `wild card on PF, otherwise seed #${worstSeed(c.minRank)}${worstSeed(c.minRank) === worstSeed(c.maxRank) ? '' : ` to #${worstSeed(c.maxRank)}`} (Toilet Bowl)`, tone: 'muted' };
   };
 
-  // "A over B (wk 14); X, Y lose their cross-conference game" for the rival results behind a case.
-  const needText = (games, crossGames, crossVerb) => {
-    const parts = [];
-    if (games.length) parts.push(games.map((g, i) => <span key={i}>{i > 0 && '; '}{gameName(g)}</span>).reduce((x, y) => [x, ' ', y]));
-    if (crossGames.length) parts.push(<span key="x">{crossGames.map(c => c.team).join(', ')} {crossVerb === 'win' ? 'win' : 'lose'} their {otherConf} game{crossGames.length > 1 ? 's' : ''}</span>);
-    if (!parts.length) return null;
-    return parts.reduce((x, y) => [x, ' and ', y]);
+  const N = ({ m, c = conf }) => <TeamName manager={m} conf={c} showLogo={false} className="inline font-semibold text-[var(--text)]" />;
+  const fmtLp = n => (Number.isInteger(n) ? n : n.toFixed(1));
+  const fmtPf = n => Math.abs(n).toFixed(1);
+  // Words for "which of a rival's own results" make something happen. A rival plays one in-conference
+  // game (unless it's against you, then it's already decided) and one cross-conference game.
+  const condWords = (set, t) => {
+    const key = set.map(o => `${+o.winIntra}${+o.winCross}`).sort().join(',');
+    const opp = t.intraOpp ? <N m={t.intraOpp} /> : null;
+    const xg = `their ${otherConf} game`;
+    if (t.intraOpp && t.crossOpp) {
+      const phrases = {
+        '11': <>they beat {opp} and win {xg}</>,
+        '10,11': <>they beat {opp}</>,
+        '01,11': <>they win {xg}</>,
+        '01,10,11': <>they win either game</>,
+        '10': <>they beat {opp} but lose {xg}</>,
+        '01': <>they lose to {opp} but win {xg}</>,
+        '01,10': <>they win exactly one of their two games</>,
+        '00,01,10,11': <>no matter what</>
+      };
+      return phrases[key] || <>certain results</>;
+    }
+    if (t.intraOpp) return key.startsWith('1') ? <>they beat {opp}</> : <>they lose to {opp}</>;
+    if (t.crossOpp) return set.length === 2 ? <>no matter what</> : set[0].winCross ? <>they win {xg}</> : <>they lose {xg}</>;
+    return <>no matter what</>;
+  };
+  const pfTie = gap => (gap >= 0
+    ? <>PF decides it; you lead them by {fmtPf(gap)} now</>
+    : <>PF decides it; they lead you by {fmtPf(gap)} now</>);
+  const threatLine = t => {
+    const pass = t.outcomes.filter(o => o.cmp > 0);
+    const tie = t.outcomes.filter(o => o.cmp === 0);
+    return (
+      <li key={t.manager}>
+        <N m={t.manager} /> <span className="text-[var(--muted)]">({fmtLp(t.lp)} <Abbr term="LP" />{t.vsTeam ? ', your opponent' : ''})</span>:{' '}
+        {pass.length > 0 && <>passes you if {condWords(pass, t)}</>}
+        {pass.length > 0 && tie.length > 0 && '; '}
+        {tie.length > 0 && <>{pass.length ? 'ties you' : 'can only tie you'} if {condWords(tie, t)} ({pfTie(t.pfGap)})</>}.
+      </li>
+    );
+  };
+  // Two threats who both need to beat each other can't both get there.
+  const headToHead = threats => {
+    const needsWin = t => t.intraOpp && t.outcomes.filter(o => o.cmp >= 0).every(o => o.winIntra);
+    const pairs = [];
+    threats.forEach(a => {
+      const b = threats.find(x => x.manager === a.intraOpp);
+      if (b && a.manager < b.manager && needsWin(a) && needsWin(b)) pairs.push([a.manager, b.manager]);
+    });
+    return pairs;
+  };
+  // Seed 6: the most season PF among every team outside the top 5. `pool` = the teams that can still end
+  // up out there (always, or only if results go against them), shown by PF today with the gap to you.
+  const wildCardPool = (me, pool, meAlways) => {
+    const mine = byManager.get(me);
+    const list = [...pool.map(p => ({ ...p, self: false })), { manager: me, pf: mine.pf, always: meAlways, self: true }]
+      .sort((a, b) => b.pf - a.pf);
+    const myPos = list.findIndex(p => p.self);
+    return (
+      <div className="mt-0.5 space-y-1">
+        <div>
+          If you finish outside the top 5, seed 6 goes to whoever has the most season <Abbr term="PF" /> among the teams outside it.{' '}
+          {myPos === 0
+            ? <>You have the most <Abbr term="PF" /> of everyone who could be out there{list[1] ? <>, {fmtPf(mine.pf - list[1].pf)} ahead of <N m={list[1].manager} /></> : null}, so it&apos;s yours unless someone out-scores you by more than that this week.</>
+            : <>You&apos;d need more <Abbr term="PF" /> after this week than every team above you here <i>that also ends up outside the top 5</i>.</>}
+        </div>
+        <ol className="space-y-0.5 pl-1">
+          {list.map((p, i) => (
+            <li key={p.manager} className={p.self ? 'font-semibold text-[var(--text)]' : ''}>
+              <span className="tabular-nums text-[var(--muted)]">{i + 1}.</span> {p.self ? <>You (<N m={p.manager} />)</> : <N m={p.manager} />}{' '}
+              <span className="tabular-nums">{p.pf.toFixed(1)} <Abbr term="PF" /></span>
+              {!p.self && <span className="tabular-nums text-[var(--muted)]"> · {p.pf >= mine.pf ? `${fmtPf(p.pf - mine.pf)} ahead of you` : `${fmtPf(mine.pf - p.pf)} behind you`}</span>}
+              <span className="text-[var(--muted)]"> · {p.always ? 'outside the top 5 for sure' : p.self ? 'only if you drop out of the top 5' : 'only if they drop out of the top 5'}</span>
+            </li>
+          ))}
+        </ol>
+      </div>
+    );
   };
 
-  // Seed 6 is a PF race among everyone outside the top 5 on LP. PF can't be enumerated like LP, so this
-  // shows the real gaps: who holds the wild card now and how far each team is from it.
-  const outsideByPf = sortedByLp.slice(5).sort((a, b) => b.pf - a.pf || b.totalPts - a.totalPts);
-  const wcHolder = outsideByPf[0];
-  const wildCardText = (manager, s) => {
-    if (!wcHolder || sortedByLp.length < 7) return null;
-    const me = byManager.get(manager);
-    const pf = n => n.toFixed(1);
-    const weeksWord = s.weeksLeft > 1 ? `over the next ${s.weeksLeft} weeks` : 'this week';
-    if (manager === wcHolder.manager) {
-      const next = outsideByPf[1];
-      return <>You hold the wild card on <Abbr term="PF" />{next ? <>, {pf(me.pf - next.pf)} ahead of <b>{next.manager}</b></> : null}. It&apos;s yours as long as you stay outside the top 5 on <Abbr term="LP" /> and nobody out-scores you by more than that gap {weeksWord}. (If you climb into the top 5 you get a seed by <Abbr term="LP" /> instead.)</>;
-    }
-    const inTop5 = sortedByLp.slice(0, 5).some(t => t.manager === manager);
-    if (inTop5) {
-      if (s.worstRank <= 5) return null;
-      const lead = me.pf - wcHolder.pf;
-      return <>If you slipped out of the top 5, your <Abbr term="PF" /> ({pf(me.pf)}) is {lead >= 0 ? <>{pf(lead)} <b>ahead</b> of</> : <>{pf(-lead)} <b>behind</b></>} the current wild card holder <b>{wcHolder.manager}</b> ({pf(wcHolder.pf)}), so you {lead >= 0 ? 'would' : 'would not, as things stand,'} take the wild card.</>;
-    }
-    const gap = wcHolder.pf - me.pf;
-    return <>Trails <b>{wcHolder.manager}</b> ({pf(wcHolder.pf)} <Abbr term="PF" />) by {pf(gap)} <Abbr term="PF" />. You need to out-score them by more than that {weeksWord} and still finish outside the top 5, with nobody else in between. The wild card has no <Abbr term="PF" /> ceiling, so it&apos;s never fully out of reach.</>;
+  const scenarioBody = (team, s, c) => {
+    const pairs = headToHead(c.threats);
+    const oppLp = c.winIntra ? s.opponentLp : s.opponentLp + 2;
+    return (
+      <div className="mt-1.5 space-y-2 border-t border-[var(--border)]/60 pt-1.5">
+        <div>
+          You finish at <b className="text-[var(--text)]">{fmtLp(c.myLp)} <Abbr term="LP" /></b> (now {fmtLp(s.lp)}).{' '}
+          <N m={s.opponent} /> {c.winIntra ? 'stays at' : 'goes to'} {fmtLp(oppLp)} <Abbr term="LP" />
+          {s.crossOpponent ? <>, plus 1 if they win their {otherConf} game</> : null}.
+          {s.crossOpponent && <> Your {otherConf} game vs <N m={s.crossOpponent} c={otherConf} /> only moves your own <Abbr term="LP" />.</>}
+        </div>
+        {c.above.length > 0 && (
+          <div><b className="text-[var(--text)]">Finish above you no matter what:</b> {c.above.map((a, i) => <span key={a.manager}>{i > 0 && ', '}<N m={a.manager} /> <span className="text-[var(--muted)]">({fmtLp(a.lp)})</span></span>)}.</div>
+        )}
+        {c.threats.length > 0 ? (
+          <div>
+            <b className="text-[var(--text)]">Can pass or tie you:</b>
+            <ul className="mt-0.5 list-disc space-y-0.5 pl-4">{c.threats.map(threatLine)}</ul>
+            {pairs.map(([a, b]) => <div key={a + b} className="mt-0.5 text-[var(--muted)]"><N m={a} /> and <N m={b} /> play each other, so only one of them can.</div>)}
+          </div>
+        ) : <div><b className="text-[var(--text)]">Nobody else can pass you</b>, so the seed is set.</div>}
+        <div className={`font-semibold ${SCENARIO_TONE[comboResult(c).tone]}`}>
+          {c.minRank === c.maxRank
+            ? <>Result: seed #{c.minRank <= 5 ? c.minRank : worstSeed(c.minRank)}{c.minRank > 5 ? ' (Toilet Bowl) unless you win the wild card' : ''}.</>
+            : <>Result: seed #{c.minRank <= 5 ? c.minRank : worstSeed(c.minRank)} if none of them get past you, down to #{worstSeed(c.maxRank)}{c.maxRank > 5 ? ' (Toilet Bowl)' : ''} if as many as possible do{c.maxRank > 5 ? ', unless you win the wild card' : ''}.</>}
+        </div>
+        {c.below.length > 0 && (
+          <div className="text-[var(--muted)]">Can&apos;t catch you: {c.below.map((a, i) => <span key={a.manager}>{i > 0 && ', '}<N m={a.manager} /></span>)}.</div>
+        )}
+        {c.maxRank > 5 && (
+          <div>
+            <b className="text-[var(--live)]">Wild card race in this scenario:</b>
+            {wildCardPool(team.manager, c.pool, c.minRank > 5)}
+          </div>
+        )}
+      </div>
+    );
   };
+
+  // Overall wild card pool (any result): teams whose worst finish is outside the top 5.
+  const overallPool = me => Object.entries(sc)
+    .filter(([m, x]) => m !== me && x.worstRank > 5)
+    .map(([m, x]) => ({ manager: m, pf: byManager.get(m)?.pf ?? 0, always: x.bestRank > 5 }));
 
   const detail = (team, s) => (
     <li className="space-y-2 border-b border-[var(--border)]/60 bg-[var(--surface2)]/60 px-3 py-3 text-xs leading-relaxed text-[var(--text2)] sm:px-4">
       {s.grid ? (
         <div>
-          <div className="mb-1 font-bold uppercase tracking-wide text-[var(--muted)]">Week {latestCompletedWeek + 1}: every result of your games <span className="font-normal normal-case">(tap one for what else has to happen)</span></div>
+          <div className="mb-1 font-bold uppercase tracking-wide text-[var(--muted)]">Week {latestCompletedWeek + 1}: every result of your games <span className="font-normal normal-case">(tap one to see who can pass you)</span></div>
           <ul className="space-y-1">
             {s.grid.map((c, i) => {
               const r = comboResult(c);
-              const spread = c.minRank !== c.maxRank;
               return (
                 <li key={i}>
                   <details className="group rounded-lg border border-[var(--border)]/70 bg-[var(--surface)] px-2.5 py-1.5">
@@ -544,51 +649,34 @@ function PlayoffRace({ rows, conf, latestCompletedWeek, scenarios }) {
                       <b className="text-[var(--text)]">{comboLabel(c, s)}</b> <span className={`font-semibold ${SCENARIO_TONE[r.tone]}`}>→ {r.text}</span>
                       <span className="ml-1 text-[var(--muted)] group-open:hidden">▾</span><span className="ml-1 hidden text-[var(--muted)] group-open:inline">▴</span>
                     </summary>
-                    <div className="mt-1.5 space-y-1 border-t border-[var(--border)]/60 pt-1.5">
-                      {c.winIntra
-                        ? <div>Beating <b>{s.opponent}</b> gives you 2 <Abbr term="LP" /> and takes 2 away from them.</div>
-                        : <div>Losing to <b>{s.opponent}</b> gives them 2 <Abbr term="LP" />.</div>}
-                      {s.crossOpponent && <div>{c.winCross ? 'Winning' : 'Losing'} the {otherConf} game vs <b>{s.crossOpponent}</b> {c.winCross ? 'adds' : 'adds no'} 1 <Abbr term="LP" /> for you; it doesn&apos;t change anyone else in {conf}.</div>}
-                      <div>
-                        <b className={SCENARIO_TONE.pos}>{spread ? `Best case, seed #${c.minRank <= 5 ? c.minRank : '6+'}` : 'What decides it'}:</b>{' '}
-                        {needText(c.bestNeeded, c.bestCross, 'lose') || (spread ? 'no help needed.' : 'nothing else matters: the result is the same however the rest goes.')}
-                      </div>
-                      {spread && (
-                        <div>
-                          <b className={SCENARIO_TONE.muted}>Worst case, {c.maxRank <= 5 ? `seed #${c.maxRank}` : 'out of the top 5'}:</b>{' '}
-                          {needText(c.worstNeeded, c.worstCross, 'win') || 'no outside result needed.'}
-                        </div>
-                      )}
-                      {c.maxRank > 5 && wildCardText(team.manager, s) && (
-                        <div>
-                          <b className="text-[var(--live)]">{c.minRank > 5 ? 'Wild card race' : 'If you end up outside the top 5'}:</b>{' '}
-                          {wildCardText(team.manager, s)}
-                        </div>
-                      )}
-                    </div>
+                    {scenarioBody(team, s, c)}
                   </details>
                 </li>
               );
             })}
           </ul>
         </div>
-      ) : null}
-      <div>
-        <b className="text-[var(--text)]">Best finish: {s.bestRank <= 5 ? `seed #${s.bestRank}` : 'wild card (PF)'}.</b>{' '}
-        Win {s.weeksLeft > 1 ? 'every remaining game' : 'your games'}
-        {s.bestNeeded.length > 0 && <>, and: {s.bestNeeded.map((g, i) => <span key={i}>{i > 0 && '; '}{gameName(g)}</span>)}</>}.
-      </div>
-      <div>
-        <b className="text-[var(--text)]">Worst finish: {s.worstRank <= 5 ? `seed #${s.worstRank}` : 'out of the top 5'}.</b>{' '}
-        {s.worstRank <= 5 ? 'Even if you lose' : 'If you lose'} {s.weeksLeft > 1 ? 'every remaining game' : 'your games'}
-        {s.worstNeeded.length > 0 && <>, and: {s.worstNeeded.map((g, i) => <span key={i}>{i > 0 && '; '}{gameName(g)}</span>)}</>}.
-      </div>
-      {wildCardText(team.manager, s) && (
+      ) : (
+        <>
+          <div>
+            <b className="text-[var(--text)]">Best finish: {s.bestRank <= 5 ? `seed #${s.bestRank}` : 'wild card (PF)'}.</b>{' '}
+            Win every remaining game
+            {s.bestNeeded.length > 0 && <>, and: {s.bestNeeded.map((g, i) => <span key={i}>{i > 0 && '; '}{gameName(g)}</span>)}</>}.
+          </div>
+          <div>
+            <b className="text-[var(--text)]">Worst finish: seed #{worstSeed(s.worstRank)}{s.worstRank > 5 ? ' (Toilet Bowl)' : ''}.</b>{' '}
+            {s.worstRank <= 5 ? 'Even if you lose' : 'If you lose'} every remaining game
+            {s.worstNeeded.length > 0 && <>, and: {s.worstNeeded.map((g, i) => <span key={i}>{i > 0 && '; '}{gameName(g)}</span>)}</>}.
+          </div>
+        </>
+      )}
+      {s.worstRank > 5 && (
         <div>
-          <b className="text-[var(--live)]">Wild card (seed 6):</b> {wildCardText(team.manager, s)}
+          <b className="text-[var(--live)]">Wild card (seed 6), any result:</b>
+          {wildCardPool(team.manager, overallPool(team.manager), s.bestRank > 5)}
         </div>
       )}
-      <div className="text-[11px] text-[var(--muted)]">Seeds are by <Abbr term="LP" />. Ties are broken by <Abbr term="PF" />, so best assumes every tie goes your way and worst assumes none do. Seed 6 is a <Abbr term="PF" /> wild card, which can't be locked in on <Abbr term="LP" /> alone.</div>
+      <div className="text-[11px] text-[var(--muted)]">Seeds 1-5 are by <Abbr term="LP" />. An <Abbr term="LP" /> tie goes to whoever has more season <Abbr term="PF" /> after this week, so the PF gaps shown are as of now. Seed 6 is the <Abbr term="PF" /> wild card. Seeds 7-12 follow <Abbr term="LP" />; if a team below you took the wild card, you&apos;d slide down one more spot.</div>
     </li>
   );
 
@@ -601,8 +689,8 @@ function PlayoffRace({ rows, conf, latestCompletedWeek, scenarios }) {
         </span>
         <span className="hidden sm:block w-14 text-right">{head('lp', 'LP', 'w-full')}</span>
         <span className="hidden sm:block w-14 text-right">{head('pf', 'PF', 'w-full')}</span>
-        <span className="hidden sm:block w-11 text-right">{head('best', 'Best', 'w-full', 'Best seed still possible')}</span>
-        <span className="hidden sm:block w-11 text-right">{head('worst', 'Worst', 'w-full', 'Worst seed still possible')}</span>
+        <span className="hidden sm:block w-[4.25rem] text-right">{head('best', 'Best', 'w-full', 'Best seed still possible')}</span>
+        <span className="hidden sm:block w-[4.25rem] text-right">{head('worst', 'Worst', 'w-full', 'Worst seed still possible')}</span>
         <span className="grid grid-cols-[3.25rem_3.25rem] gap-1 text-right" title={PLAYOFF_ODDS_METHOD}>{head('playoffPct', 'Playoffs', 'w-full')}{head('byePct', 'Bye', 'w-full')}</span>
       </div>
       <ol>
@@ -645,8 +733,8 @@ function PlayoffRace({ rows, conf, latestCompletedWeek, scenarios }) {
                 </span>
                 <span className={stat}>{row.totalPts.toFixed(1)}</span>
                 <span className={stat}>{row.pf.toFixed(1)}</span>
-                <span className={`${range} text-[var(--text2)]`}>{bestLabel(s?.bestRank)}</span>
-                <span className={`${range} text-[var(--text2)]`}>{worstLabel(s?.worstRank)}</span>
+                <SeedChip rank={s?.bestRank} />
+                <SeedChip rank={s?.worstRank} worst />
                 <span className="shrink-0 grid grid-cols-[3.25rem_3.25rem] gap-1 text-right tabular-nums" title={PLAYOFF_ODDS_METHOD}>
                   <span className={`font-extrabold ${playoffPulse(row.playoffPct).color}`}>{formatPlayoffPct(row.playoffPct)}</span>
                   <span className="font-semibold text-[var(--text2)]">{formatPlayoffPct(row.byePct)}</span>

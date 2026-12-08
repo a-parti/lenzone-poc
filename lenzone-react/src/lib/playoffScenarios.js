@@ -94,6 +94,85 @@ export function computePlayoffScenarios(standings, scheduleByWeek, crossSchedule
     return { rank: pickRank, needed, crossMatters };
   }
 
+  // Best/worst LP rank for team `u` when some results are already decided: `fixedIntra` maps an intra
+  // game to its winner, `fixedCross` maps a team to whether it wins its cross game. Everything else is
+  // set the way that helps (best) or hurts (worst) `u`, and the remaining rival-vs-rival games are tried
+  // every way. Used to see who can still end up outside the top 5 in a given scenario.
+  function extremeRank(u, fixedIntra, fixedCross, mode) {
+    const best = mode === 'best';
+    const gain = new Array(names.length).fill(0);
+    const free = [];
+    intra.forEach(g => {
+      if (fixedIntra.has(g)) gain[idx[fixedIntra.get(g)]] += 2;
+      else if (g.a === u || g.b === u) gain[idx[best ? u : (g.a === u ? g.b : g.a)]] += 2;
+      else free.push(g);
+    });
+    cross.forEach(c => {
+      const win = fixedCross.has(c.team) ? fixedCross.get(c.team) : (c.team === u ? best : !best);
+      if (win) gain[idx[c.team]] += 1;
+    });
+    if (free.length > MAX_FREE_GAMES) return null;
+    const t = idx[u];
+    let pick = best ? Infinity : -Infinity;
+    for (let m = 0; m < (1 << free.length); m++) {
+      const g2 = gain.slice();
+      free.forEach((g, i) => { g2[idx[(m >> i) & 1 ? g.a : g.b]] += 2; });
+      const tp = base[t] + g2[t];
+      let ahead = 0;
+      for (let o = 0; o < names.length; o++) if (o !== t && (best ? base[o] + g2[o] > tp : base[o] + g2[o] >= tp)) ahead++;
+      pick = best ? Math.min(pick, ahead + 1) : Math.max(pick, ahead + 1);
+    }
+    return pick;
+  }
+
+  // For one result of the team's own games (one week left): where the team's LP lands, and how every
+  // rival compares. Each rival's final LP depends only on its own two games, so each one is one of:
+  //   above   - finishes above the team whatever happens
+  //   below   - can't reach the team
+  //   threat  - passes or ties the team for some of its own results (listed, with ties marked)
+  // Plus the wild card pool for that scenario: every team that can still finish outside the top 5,
+  // flagged as always outside or only outside if results go a certain way.
+  function scenarioDetail(team, g, crossGame, wi, wc) {
+    const myLp = base[idx[team]] + (wi ? 2 : 0) + (wc ? 1 : 0);
+    const myPf = standings[idx[team]].pf;
+    const above = [];
+    const below = [];
+    const threats = [];
+    names.forEach(r => {
+      if (r === team) return;
+      const rg = intra.find(x => x.a === r || x.b === r) || null;
+      const rc = cross.find(c => c.team === r) || null;
+      const vsTeam = rg && (rg.a === team || rg.b === team);
+      const intraOpts = !rg ? [false] : vsTeam ? [!wi] : [true, false];
+      const crossOpts = rc ? [true, false] : [false];
+      const outcomes = [];
+      intraOpts.forEach(ri => crossOpts.forEach(rcw => {
+        const lp = base[idx[r]] + (rg && ri ? 2 : 0) + (rcw ? 1 : 0);
+        outcomes.push({ winIntra: ri, winCross: rcw, lp, cmp: lp > myLp ? 1 : lp === myLp ? 0 : -1 });
+      }));
+      const lpNow = base[idx[r]];
+      const pfGap = myPf - standings[idx[r]].pf;
+      if (outcomes.every(o => o.cmp > 0)) above.push({ manager: r, lp: lpNow });
+      else if (outcomes.every(o => o.cmp < 0)) below.push({ manager: r, lp: lpNow });
+      else threats.push({
+        manager: r, lp: lpNow, pfGap,
+        intraOpp: rg && !vsTeam ? (rg.a === r ? rg.b : rg.a) : null, vsTeam: !!vsTeam,
+        crossOpp: rc ? rc.opp : null, outcomes
+      });
+    });
+    const fixedIntra = new Map([[g, wi ? team : (g.a === team ? g.b : g.a)]]);
+    const fixedCross = new Map(crossGame ? [[team, wc]] : []);
+    const pool = [];
+    names.forEach(u => {
+      if (u === team) return;
+      const worst = extremeRank(u, fixedIntra, fixedCross, 'worst');
+      if (worst == null || worst <= 5) return;
+      const bestR = extremeRank(u, fixedIntra, fixedCross, 'best');
+      pool.push({ manager: u, pf: standings[idx[u]].pf, lp: base[idx[u]], always: bestR > 5 });
+    });
+    return { myLp, above, below, threats, pool };
+  }
+
   const all = () => true;
   const none = () => false;
   const result = {};
@@ -123,11 +202,15 @@ export function computePlayoffScenarios(standings, scheduleByWeek, crossSchedule
         const hi = evalPlan(team, () => wi, () => winCross, 'worst');
         return lo && hi ? {
           winIntra: wi, winCross, minRank: lo.rank, maxRank: hi.rank,
-          bestNeeded: lo.needed, bestCross: lo.crossMatters, worstNeeded: hi.needed, worstCross: hi.crossMatters
+          bestNeeded: lo.needed, bestCross: lo.crossMatters, worstNeeded: hi.needed, worstCross: hi.crossMatters,
+          ...scenarioDetail(team, g, crossGame, wi, winCross)
         } : null;
       }).filter(Boolean);
       entry.opponent = opponent;
       entry.crossOpponent = crossGame ? crossGame.opp : null;
+      entry.lp = base[idx[team]];
+      entry.opponentLp = base[idx[opponent]];
+      entry.pf = standings[idx[team]].pf;
     }
     result[team] = entry;
   });

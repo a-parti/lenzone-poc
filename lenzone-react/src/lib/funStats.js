@@ -266,19 +266,23 @@ function valueTools(latestCompletedWeek, afcData, nfcData, afcSeason, nfcSeason,
   return { entries, position, replacementLevel, nameOf, valueOn };
 }
 
-// Trade grades ("who actually won the trade?"). Few sites grade trades after the fact; the common
-// tools judge a deal up front from rest-of-season values. This does both:
-//   Value over replacement since the trade -- for each player, his points in the weeks the team that
-//     got him STARTED him, minus what a replacement-level player at HIS POSITION scored those weeks
-//     (the same baseline the waiver and draft meters use). That makes position count: 15 points from
-//     a kicker or a deep-bench receiver isn't worth what 15 from a scarce position is. Byes, injuries
-//     and duds count naturally; a throw-in who sits on a bench adds nothing. This is the grade.
-//   Raw lineup points -- the same weeks' plain points, shown next to it so anyone can check them in
-//     Sleeper.
+// Trade grades ("who actually won the trade?"), judged in hindsight the way a trade tree is:
+//   Direct value -- for each player, his points in the weeks the team that got him STARTED him, minus
+//     what a replacement-level player at HIS POSITION scored those weeks (the same baseline the waiver
+//     and draft meters use). Position counts: 15 points from a kicker or a deep-bench receiver isn't
+//     worth what 15 from a scarce position is. A player who starts and plays below replacement counts
+//     AGAINST his side (no floor). A throw-in who sits on a bench adds nothing.
+//   Trade tree -- if a team later trades the player away, it also gets credit for his share of what
+//     that later trade brought back (followed down the chain). The share is by Sleeper's projected
+//     points for the rest of the season at the time of the later trade, among everything that team
+//     sent in it (equal split if there are no projections). Dropped players end their branch. This is
+//     only for the trade's own grade; the meter adds up direct value only, so nothing counts twice.
+//   Context, never in the grade -- weeks he scored 0 while his NFL team played (injured or
+//     inactive), his current injury status, and the points he scored on the bench ("if started").
 //   Rest-of-season outlook -- Sleeper's projected points through Week 17 for the received players
-//     still on that roster. Shown for context; for a trade under MIN_GRADED_WEEKS old it's the only
-//     signal, so the grade reads "Too early".
-// Grade = the winning side's share of the (never negative) value over replacement both sides got.
+//     still on that roster. For a trade under MIN_GRADED_WEEKS old it's the only signal ("Too early").
+// Grade = the winning side's share, from the margin between the sides: (1 + margin / total) / 2,
+// where total is the sum of both sides' absolute values. Works with negative values.
 export const TRADE_GRADES = [
   { min: 0.8, label: 'Fleece' },
   { min: 0.65, label: 'Clear win' },
@@ -288,23 +292,20 @@ export const TRADE_GRADES = [
 export const LAST_PROJECTED_WEEK = 17;
 const MIN_GRADED_WEEKS = 3;
 const MIN_GRADED_TRADE_VALUE = 15;
-export function tradeFleece(latestCompletedWeek, afcData, nfcData, afcSeason, nfcSeason, afcTransactions, nfcTransactions, playersDB, projectionsByWeek = {}) {
+export function tradeFleece(latestCompletedWeek, afcData, nfcData, afcSeason, nfcSeason, afcTransactions, nfcTransactions, playersDB, projectionsByWeek = {}, nflByTeamWeek = {}) {
   const entries = confEntries(afcData, nfcData, afcSeason, nfcSeason);
   const position = (id) => playersDB?.[id]?.position || null;
   const nameOf = (id) => {
     const p = playersDB?.[id];
     return p ? `${p.first_name || ''} ${p.last_name || ''}`.trim() || id : id;
   };
-  // Points over replacement level (the same baseline the waiver and draft meters use), so a QB's
-  // points and a kicker's aren't treated as equal. Shown next to raw lineup points; the grade itself
-  // stays on raw points everyone can check in Sleeper.
-  const { valueOn } = valueTools(latestCompletedWeek, afcData, nfcData, afcSeason, nfcSeason, playersDB);
+  const { valueOn, replacementLevel } = valueTools(latestCompletedWeek, afcData, nfcData, afcSeason, nfcSeason, playersDB);
   const stillOnRoster = (data, id, manager) => Boolean((data?.rosters || []).find(r => r.manager === manager)?.players?.includes(id));
 
-  // Points a player scored in the weeks `manager` started him, from startWeek on.
-  const startedPoints = (season, startWeek, id, manager) => {
+  // Points a player scored in the weeks `manager` started him, from startWeek up to (not including) endWeek.
+  const startedPoints = (season, startWeek, endWeek, id, manager) => {
     let points = 0, starts = 0;
-    for (let w = startWeek; w <= latestCompletedWeek; w++) {
+    for (let w = startWeek; w < endWeek; w++) {
       const snap = season?.rosterSnapshotByWeek?.[w]?.[manager];
       if (!snap?.starters?.includes(id)) continue;
       const pts = snap.playersPoints?.[id];
@@ -312,6 +313,27 @@ export function tradeFleece(latestCompletedWeek, afcData, nfcData, afcSeason, nf
       starts += 1;
     }
     return { points, starts };
+  };
+  // Weeks on `manager`'s roster (from startWeek, before endWeek): value he added on the bench, and
+  // weeks he scored nothing while his NFL team had a game (injured / inactive; byes are left out).
+  const rosterContext = (season, startWeek, endWeek, id, manager) => {
+    let benchVor = 0, benchWeeks = 0, zeroWeeks = 0, rosterWeeks = 0;
+    // Uses his current NFL team's schedule (a mid-season NFL trade can make this slightly off).
+    // Without the schedule there's no way to tell a bye from a missed game, so nothing is counted.
+    const nflTeam = playersDB?.[id]?.team || null;
+    const schedule = nflTeam ? nflByTeamWeek?.[nflTeam] : null;
+    for (let w = startWeek; w < endWeek; w++) {
+      const snap = season?.rosterSnapshotByWeek?.[w]?.[manager];
+      if (!snap || !(id in (snap.playersPoints || {}))) continue;
+      rosterWeeks += 1;
+      const pts = snap.playersPoints[id] ?? 0;
+      if (pts === 0 && schedule && schedule[w]) zeroWeeks += 1;
+      if (!(snap.starters || []).includes(id) && pts > 0) {
+        benchVor += pts - replacementLevel(season, w, position(id));
+        benchWeeks += 1;
+      }
+    }
+    return { benchVor, benchWeeks, zeroWeeks, rosterWeeks };
   };
   // Every completed week's points for a player, whoever had him (null = not on any roster in this
   // league that week), and who that was -- for the "since the trade" chart.
@@ -328,79 +350,133 @@ export function tradeFleece(latestCompletedWeek, afcData, nfcData, afcSeason, nf
     }
     return line;
   };
-  // Projected points for the rest of the season, if he's still on that roster.
-  const projectedFor = (data, id, manager) => {
-    const roster = (data?.rosters || []).find(r => r.manager === manager);
-    if (!roster?.players?.includes(id)) return 0;
+  // Sleeper's projected points for a player from `fromWeek` through Week 17.
+  const projectedFrom = (data, id, fromWeek) => {
     const fallback = scoringFieldFor(data?.receptionPoints);
     let total = 0;
-    for (let w = Math.max(1, latestCompletedWeek + 1); w <= LAST_PROJECTED_WEEK; w++) {
+    for (let w = Math.max(1, fromWeek); w <= LAST_PROJECTED_WEEK; w++) {
       const proj = projectedPoints(projectionsByWeek?.[w], id, data?.scoringSettings, fallback);
       if (Number.isFinite(proj)) total += proj;
     }
     return total;
   };
+  // Projected points for the rest of the season, if he's still on that roster.
+  const projectedFor = (data, id, manager) => (stillOnRoster(data, id, manager) ? projectedFrom(data, id, latestCompletedWeek + 1) : 0);
 
-  const trades = [];
+  // Pass 1: every completed trade, in order, with what each side got and when each player left.
+  const raw = [];
   entries.forEach(({ conf, data, season }, i) => {
-    const transactions = i === 0 ? afcTransactions : nfcTransactions;
-    (transactions || []).filter(t => t.type === 'trade' && t.status === 'complete').forEach(t => {
-      const managerOf = (rid) => data.rosterIdMap?.[rid];
+    const transactions = (i === 0 ? afcTransactions : nfcTransactions) || [];
+    const done = transactions.filter(t => t.status === 'complete').sort((a, b) => (a.created || 0) - (b.created || 0));
+    const managerOf = (rid) => data.rosterIdMap?.[rid];
+    done.filter(t => t.type === 'trade').forEach(t => {
       const startWeek = t.leg || 1;
       const sides = (t.roster_ids || []).map(rid => {
         const manager = managerOf(rid);
         const got = Object.entries(t.adds || {}).filter(([, to]) => to === rid).map(([id]) => {
-          const { points, starts } = startedPoints(season, startWeek, id, manager);
+          // When (and how) this team let him go: the first later trade or drop that took him off its roster.
+          const exitTx = done.find(x => (x.created || 0) > (t.created || 0) && x.drops?.[id] === rid);
+          const exit = exitTx ? {
+            type: exitTx.type === 'trade' ? 'trade' : 'drop', week: exitTx.leg || startWeek, txId: exitTx.transaction_id
+          } : null;
+          const endWeek = exit ? Math.min(latestCompletedWeek + 1, exit.week) : latestCompletedWeek + 1;
+          const { points, starts } = startedPoints(season, startWeek, endWeek, id, manager);
+          const ctx = rosterContext(season, startWeek, endWeek, id, manager);
           return {
-            id, name: nameOf(id), pos: position(id), team: playersDB?.[id]?.team || null, points, starts, projected: projectedFor(data, id, manager),
-            vor: valueOn(season, startWeek, id, manager).value, onRoster: stillOnRoster(data, id, manager), line: weeklyLine(season, id)
+            id, name: nameOf(id), pos: position(id), team: playersDB?.[id]?.team || null, points, starts,
+            projected: projectedFor(data, id, manager),
+            vor: valueOn(season, startWeek, id, manager).value, onRoster: stillOnRoster(data, id, manager), line: weeklyLine(season, id),
+            exit, injury: playersDB?.[id]?.injury_status || null, ...ctx
           };
         });
         const faab = (t.waiver_budget || []).reduce((sum, b) => sum + (b.receiver === rid ? b.amount : b.sender === rid ? -b.amount : 0), 0);
         // Draft picks this side received. Picks have no points to grade, so they're listed, not scored.
         const picks = (t.draft_picks || []).filter(p => p.owner_id === rid)
           .map(p => ({ season: p.season, round: p.round, from: managerOf(p.roster_id) || null }));
-        return {
-          rosterId: rid, manager, conf, got, faab, picks,
-          points: got.reduce((s, p) => s + p.points, 0),
-          vor: got.reduce((s, p) => s + p.vor, 0),
-          projected: got.reduce((s, p) => s + p.projected, 0)
-        };
+        // Players this side sent away (for splitting this trade's return across them in a trade tree).
+        const sent = Object.entries(t.drops || {}).filter(([, from]) => from === rid).map(([id]) => id);
+        return { rosterId: rid, manager, conf, got, faab, picks, sent };
       }).filter(s => s.manager);
-      if (sides.length < 2) return;
-
-      const weeks = Math.max(0, latestCompletedWeek - startWeek + 1);
-      // Grade on value over replacement (position-adjusted), floored at 0 so a side that got nothing
-      // useful doesn't make the other side's share meaningless.
-      const creditOf = (s) => Math.max(0, s.vor);
-      const totalValue = sides.reduce((s, x) => s + creditOf(x), 0);
-      const totalProjected = sides.reduce((s, x) => s + x.projected, 0);
-      sides.forEach(s => {
-        const others = sides.filter(o => o !== s);
-        const avgOther = (key) => others.reduce((sum, o) => sum + o[key], 0) / others.length;
-        s.net = s.vor - avgOther('vor');
-        s.projectedNet = s.projected - avgOther('projected');
-        s.share = totalValue > 0 ? creditOf(s) / totalValue : 1 / sides.length;
-        // Where that value came from, by position (e.g. { RB: 31, WR: -4 }).
-        s.byPosition = s.got.reduce((acc, p) => { if (p.pos) acc[p.pos] = (acc[p.pos] || 0) + p.vor; return acc; }, {});
-      });
-      const leader = [...sides].sort((a, b) => b.vor - a.vor)[0];
-      const share = totalValue > 0 ? creditOf(leader) / totalValue : 0.5;
-      const projLeader = [...sides].sort((a, b) => b.projected - a.projected)[0];
-      const projShare = totalProjected > 0 ? projLeader.projected / totalProjected : 0.5;
-      let grade;
-      if (weeks < MIN_GRADED_WEEKS) grade = 'Too early';
-      else if (totalValue < MIN_GRADED_TRADE_VALUE) grade = 'Even';
-      else grade = (TRADE_GRADES.find(g => share >= g.min) || TRADE_GRADES[TRADE_GRADES.length - 1]).label;
-      const winner = grade === 'Too early' || grade === 'Even' ? null : leader.manager;
-      trades.push({
-        id: t.transaction_id, week: startWeek, conf, created: t.created || 0, weeks, sides, hasPicks: sides.some(s => s.picks.length > 0),
-        grade, winner, share, projectedLeader: projShare >= 0.55 ? projLeader.manager : null, projShare
-      });
+      if (sides.length >= 2) raw.push({ t, conf, data, startWeek, sides });
     });
   });
 
-  // Meter: net value over replacement from trades old enough to grade.
+  // Pass 2: trade-tree value. A side's tree value = direct value of what it got, plus, for each player
+  // later traded away, his share of that later trade's tree value for the same team.
+  const byTxId = new Map(raw.map(r => [r.t.transaction_id, r]));
+  const memo = new Map();
+  const treeValue = (r, rosterId, depth = 0) => {
+    const key = `${r.t.transaction_id}:${rosterId}`;
+    if (memo.has(key)) return memo.get(key);
+    if (depth > 20) return 0;
+    const side = r.sides.find(s => s.rosterId === rosterId);
+    if (!side) return 0;
+    let total = 0;
+    side.got.forEach(p => {
+      p.chain = null;
+      total += p.vor;
+      if (p.exit?.type !== 'trade') return;
+      const later = byTxId.get(p.exit.txId);
+      const laterSide = later?.sides.find(s => s.rosterId === rosterId);
+      if (!later || !laterSide) return;
+      const weights = laterSide.sent.map(id => ({ id, w: projectedFrom(later.data, id, later.startWeek) }));
+      const sum = weights.reduce((a, x) => a + x.w, 0);
+      const mine = sum > 0 ? (weights.find(x => x.id === p.id)?.w || 0) / sum : 1 / Math.max(1, laterSide.sent.length);
+      const laterValue = treeValue(later, rosterId, depth + 1);
+      const value = laterValue * mine;
+      p.chain = {
+        value, share: mine, week: later.startWeek, byProjection: sum > 0,
+        got: laterSide.got.map(x => x.name), picks: laterSide.picks.length
+      };
+      total += value;
+    });
+    memo.set(key, total);
+    return total;
+  };
+
+  const trades = raw.map(({ t, conf, startWeek, sides }) => {
+    sides.forEach(s => {
+      s.points = s.got.reduce((a, p) => a + p.points, 0);
+      s.vor = s.got.reduce((a, p) => a + p.vor, 0);
+      s.projected = s.got.reduce((a, p) => a + p.projected, 0);
+    });
+    sides.forEach(s => {
+      s.tree = treeValue({ t, sides, startWeek }, s.rosterId);
+      s.hasChain = s.got.some(p => p.chain);
+    });
+    const weeks = Math.max(0, latestCompletedWeek - startWeek + 1);
+    const totalProjected = sides.reduce((a, x) => a + x.projected, 0);
+    sides.forEach(s => {
+      const others = sides.filter(o => o !== s);
+      const avgOther = (key) => others.reduce((sum, o) => sum + o[key], 0) / others.length;
+      s.net = s.vor - avgOther('vor');
+      s.treeNet = s.tree - avgOther('tree');
+      s.projectedNet = s.projected - avgOther('projected');
+      // Where that value came from, by position (e.g. { RB: 31, WR: -4 }).
+      s.byPosition = s.got.reduce((acc, p) => { if (p.pos) acc[p.pos] = (acc[p.pos] || 0) + p.vor; return acc; }, {});
+    });
+    // Leader by trade-tree value; share from the margin over the average other side.
+    const leader = [...sides].sort((a, b) => b.tree - a.tree)[0];
+    const others = sides.filter(o => o !== leader);
+    const otherAvg = others.reduce((a, o) => a + o.tree, 0) / others.length;
+    const totalAbs = Math.abs(leader.tree) + Math.abs(otherAvg);
+    const share = totalAbs > 0 ? (1 + (leader.tree - otherAvg) / totalAbs) / 2 : 0.5;
+    const projLeader = [...sides].sort((a, b) => b.projected - a.projected)[0];
+    const projShare = totalProjected > 0 ? projLeader.projected / totalProjected : 0.5;
+    let grade;
+    if (weeks < MIN_GRADED_WEEKS) grade = 'Too early';
+    else if (totalAbs < MIN_GRADED_TRADE_VALUE) grade = 'Even';
+    else grade = (TRADE_GRADES.find(g => share >= g.min) || TRADE_GRADES[TRADE_GRADES.length - 1]).label;
+    const winner = grade === 'Too early' || grade === 'Even' ? null : leader.manager;
+    return {
+      id: t.transaction_id, week: startWeek, conf, created: t.created || 0, weeks, sides, hasPicks: sides.some(s => s.picks.length > 0),
+      hasChain: sides.some(s => s.hasChain), grade, winner, share,
+      projectedLeader: projShare >= 0.55 ? projLeader.manager : null, projShare
+    };
+  });
+
+  // Meter: net DIRECT value over replacement from trades old enough to grade (each point counted
+  // once; a flip's return is counted in the later trade, not again in the earlier one).
   const byManager = {};
   trades.forEach(tr => tr.sides.forEach(s => {
     const row = byManager[s.manager] || (byManager[s.manager] = { manager: s.manager, conf: s.conf, net: 0, trades: 0, won: 0, lost: 0, early: 0 });

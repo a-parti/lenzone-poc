@@ -2192,8 +2192,8 @@ export default function App() {
     [latestCompletedWeek, afcData, nfcData, afcSeason, nfcSeason, afcDraft, nfcDraft, playersDB]
   );
   const funFleece = useMemo(
-    () => tradeFleece(latestCompletedWeek, afcData, nfcData, afcSeason, nfcSeason, afcTransactions, nfcTransactions, playersDB, weekProjectionsByWeek),
-    [latestCompletedWeek, afcData, nfcData, afcSeason, nfcSeason, afcTransactions, nfcTransactions, playersDB, weekProjectionsByWeek]
+    () => tradeFleece(latestCompletedWeek, afcData, nfcData, afcSeason, nfcSeason, afcTransactions, nfcTransactions, playersDB, weekProjectionsByWeek, nflSchedule.byTeamWeek),
+    [latestCompletedWeek, afcData, nfcData, afcSeason, nfcSeason, afcTransactions, nfcTransactions, playersDB, weekProjectionsByWeek, nflSchedule.byTeamWeek]
   );
   // The weekly Boom or Bust card, added up over the season.
   const funSeasonBoom = useMemo(

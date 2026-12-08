@@ -499,6 +499,35 @@ function PlayerTradeLine({ player, tradeWeek, manager, maxPts }) {
   );
 }
 
+// What happened to a received player after the trade, and the context the grade leaves out: where he
+// went (flipped in a later trade, with the value carried back, or dropped), games he scored 0 while his
+// NFL team played, his injury status today, and what he added on the bench.
+function PlayerTradeNotes({ p }) {
+  const notes = [];
+  if (p.exit?.type === 'trade' && p.chain) {
+    const got = [...p.chain.got, ...(p.chain.picks ? [`${p.chain.picks} pick${p.chain.picks > 1 ? 's' : ''}`] : [])];
+    notes.push({
+      tone: 'text-[var(--text2)]',
+      text: <>Flipped in Week {p.chain.week} for {got.length ? got.join(', ') : 'nothing graded'}: <b>{signed(p.chain.value, 0)}</b> carried back{p.chain.share < 0.999 ? ` (his ${Math.round(p.chain.share * 100)}% of that deal, by ${p.chain.byProjection ? 'projected points' : 'even split'})` : ''}</>
+    });
+  } else if (p.exit?.type === 'trade') {
+    notes.push({ tone: 'text-[var(--muted)]', text: <>Traded away in Week {p.exit.week}</> });
+  } else if (p.exit?.type === 'drop') {
+    notes.push({ tone: 'text-[var(--muted)]', text: <>Dropped in Week {p.exit.week}</> });
+  } else if (!p.onRoster) {
+    notes.push({ tone: 'text-[var(--muted)]', text: <>No longer on this roster</> });
+  }
+  if (p.zeroWeeks > 0) notes.push({ tone: 'text-[var(--neg)]', text: <>Scored 0 in {p.zeroWeeks} week{p.zeroWeeks > 1 ? 's' : ''} his NFL team played (injured or inactive)</> });
+  if (p.injury && p.onRoster) notes.push({ tone: 'text-[var(--neg)]', text: <>Now: {p.injury}</> });
+  if (p.benchVor > 0.5) notes.push({ tone: 'text-[var(--muted)]', text: <>{signed(p.benchVor, 0)} more over replacement left on the bench ({p.benchWeeks} week{p.benchWeeks > 1 ? 's' : ''}); not counted</> });
+  if (!notes.length) return null;
+  return (
+    <span className="mt-0.5 block space-y-0.5 text-[11px] leading-snug">
+      {notes.map((n, i) => <span key={i} className={`block ${n.tone}`}>{n.text}</span>)}
+    </span>
+  );
+}
+
 export function TradeCard({ trade }) {
   const { displayName } = useNameDisplay();
   const winnerSide = trade.sides.find(s => s.manager === trade.winner);
@@ -509,7 +538,7 @@ export function TradeCard({ trade }) {
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold text-[var(--muted)]">
         <span className="flex flex-wrap items-center gap-2">
           <span className={`rounded-full px-2 py-0.5 text-[11px] font-black uppercase tracking-wider ${GRADE_STYLE[trade.grade]}`}>{trade.grade}</span>
-          {winnerSide && <span className="text-[var(--text2)]">{displayName(winnerSide.manager, winnerSide.conf)} got {Math.round(trade.share * 100)}% of the value over replacement</span>}
+          {winnerSide && <span className="text-[var(--text2)]">{displayName(winnerSide.manager, winnerSide.conf)} came out ahead ({Math.round(trade.share * 100)}% of the value over replacement{trade.hasChain ? ', counting what players were later flipped for' : ''})</span>}
           {trade.hasPicks && <span className="rounded-full border border-dashed border-[var(--border2)] px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider text-[var(--text2)]" title="Draft picks have no points yet, so this grade only covers the players in the deal">Includes draft picks · only players are graded</span>}
           {trade.grade === 'Too early' && (
             <span className="text-[var(--text2)]">
@@ -528,8 +557,8 @@ export function TradeCard({ trade }) {
                 <span className="truncate">{displayName(s.manager, s.conf)} got</span>
               </span>
               <span className={`text-xs font-black xl:shrink-0 xl:text-right ${s.manager === trade.winner ? 'text-[var(--pos)]' : trade.winner ? 'text-[var(--neg)]' : 'text-[var(--text2)]'}`}>
-                {signed(s.vor, 0)} over replacement
-                <span className="block text-[11px] font-semibold text-[var(--muted)]">{s.points.toFixed(1)} lineup pts · {s.projected.toFixed(0)} projected for the rest of the season</span>
+                {s.hasChain ? <>{signed(s.tree, 0)} with flips</> : <>{signed(s.vor, 0)} over replacement</>}
+                <span className="block text-[11px] font-semibold text-[var(--muted)]">{s.hasChain ? `${signed(s.vor, 0)} direct · ` : ''}{s.points.toFixed(1)} lineup pts · {s.projected.toFixed(0)} projected for the rest of the season</span>
               </span>
             </div>
             {Object.entries(s.byPosition || {}).filter(([, v]) => Math.round(v) !== 0).length > 0 && (
@@ -542,7 +571,8 @@ export function TradeCard({ trade }) {
                 <li key={p.id} className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-b border-[var(--border)]/60 pb-2 text-[11px] last:border-b-0 last:pb-0">
                   <span className="min-w-0 text-[var(--text2)]">
                     <span className="font-semibold text-[var(--text)]">{p.name}</span>{[p.pos, p.team].filter(Boolean).length ? ` ${[p.pos, p.team].filter(Boolean).join(' · ')}` : ''}
-                    <span className="block text-[11px] text-[var(--muted)]">{p.points.toFixed(1)} pts in {p.starts} start{p.starts === 1 ? '' : 's'} · {signed(p.vor, 0)} over replacement{p.onRoster ? ` · ${p.projected.toFixed(0)} projected` : ' · no longer on this roster'}</span>
+                    <span className="block text-[11px] text-[var(--muted)]">{p.points.toFixed(1)} pts in {p.starts} start{p.starts === 1 ? '' : 's'} · {signed(p.vor, 0)} over replacement{p.onRoster ? ` · ${p.projected.toFixed(0)} projected` : ''}</span>
+                    <PlayerTradeNotes p={p} />
                   </span>
                   <PlayerTradeLine player={p} tradeWeek={trade.week} manager={s.manager} maxPts={maxPts} />
                 </li>
@@ -584,8 +614,10 @@ export function FleeceMeter({ data }) {
       <details className="mb-3 rounded-lg border border-[var(--border)] bg-[var(--surface2)]/50 px-3 py-2 text-xs text-[var(--text2)]" data-export-ignore="true">
         <summary className="cursor-pointer font-bold text-[var(--text)]">How grades work</summary>
         <div className="mt-2 space-y-1.5">
-          <p>Each player is scored only in the weeks his new team started him: his points minus what a replacement-level player at his position would have scored. Position counts, so a good RB is worth more than the same points from a position that is easy to fill. The raw lineup points are shown too. Byes and injuries count.</p>
-          <p>Trades are graded after 3 weeks, by the winner's share of the value over replacement: Even is under 55%, Slight edge 55–65%, Clear win 65–80%, Fleece 80% or more.</p>
+          <p>Each player is scored only in the weeks his new team started him: his points minus what a replacement-level player at his position would have scored. Position counts, so a good RB is worth more than the same points from a position that is easy to fill. A player who started and played below replacement counts against his side.</p>
+          <p>Trade trees: if a team later flips a player it got, the trade also gets credit for his share of what the flip brought back (split by Sleeper's projected points at the time of the flip), all the way down the chain. Dropped players end there.</p>
+          <p>Shown on each player but not in the grade: weeks he scored 0 while his NFL team played (injured or inactive), his injury status today, and value he left on the bench.</p>
+          <p>Trades are graded after 3 weeks, by the winner's share of the value: Even is under 55%, Slight edge 55–65%, Clear win 65–80%, Fleece 80% or more. The meter above adds up each team's direct value only, so a flip is never counted twice.</p>
         </div>
       </details>
       <DivergingMeterBody items={items} posLabel="Fleecers" negLabel="Fleeced" digits={0} unit="pts" emptyText="No trades old enough to grade yet." />

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useRosterModal } from '../context/RosterModalContext';
 import { buildPostseasonSeeds } from '../lib/statsMath';
+import { lpSpots } from '../lib/playoffFormat';
 import { readThemeTokens } from '../lib/themeTokens';
 import { STANDINGS_PTS } from '../lib/terms';
 import { useNameDisplay } from '../context/NameDisplayContext';
@@ -159,8 +160,8 @@ export default function StandingsBarChart({ afcStandings, nfcStandings, confFilt
   // the AFC/NFC chart: an overall merged ranking has no conference-specific qualification line.
   const playoffCutoffs = mode === "segregated"
     ? groups.map(group => {
-        const fifth = bars.find(b => b.conf === group.conf && b.rank === 5);
-        const sixth = bars.find(b => b.conf === group.conf && b.rank === 6);
+        const fifth = bars.find(b => b.conf === group.conf && b.rank === lpSpots());
+        const sixth = bars.find(b => b.conf === group.conf && b.rank === lpSpots() + 1);
         return fifth && sixth ? { conf: group.conf, x: (fifth.x + fifth.barWidth + sixth.x) / 2 } : null;
       }).filter(Boolean)
     : [];
@@ -290,7 +291,7 @@ export default function StandingsBarChart({ afcStandings, nfcStandings, confFilt
     }
     playoffCutoffs.forEach(cutoff => {
       parts.push(`<line x1="${cutoff.x}" x2="${cutoff.x}" y1="${MARGIN.top - 5}" y2="${MARGIN.top + plotH}" stroke="${EXPORT.muted}" stroke-width="2" stroke-dasharray="6 5" opacity="0.9"/>`);
-      parts.push(`<text x="${cutoff.x}" y="${playoffCutoffLabelY}" text-anchor="middle" font-family="${EXPORT_SANS}" font-size="10" font-weight="800" letter-spacing="0.6" fill="${EXPORT.muted}">TOP 5</text>`);
+      parts.push(`<text x="${cutoff.x}" y="${playoffCutoffLabelY}" text-anchor="middle" font-family="${EXPORT_SANS}" font-size="10" font-weight="800" letter-spacing="0.6" fill="${EXPORT.muted}">TOP ${lpSpots()}</text>`);
     });
 
     bars.forEach(b => {
@@ -484,7 +485,7 @@ export default function StandingsBarChart({ afcStandings, nfcStandings, confFilt
                 stroke="var(--muted)" strokeWidth={2} strokeDasharray="6 5" opacity={0.9}
               />
               <text x={cutoff.x} y={playoffCutoffLabelY} textAnchor="middle" fontSize={11} fontWeight={800} letterSpacing="0.06em" fill="var(--muted)">
-                TOP 5
+                TOP {lpSpots()}
               </text>
             </g>
           ))}
@@ -584,10 +585,10 @@ export default function StandingsBarChart({ afcStandings, nfcStandings, confFilt
       <div className="flex items-center flex-wrap gap-x-4 gap-y-1 mt-1 text-xs font-semibold">
         <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded-sm" style={{ backgroundColor: AFC_COLOR }} /> AFC</span>
         <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded-sm" style={{ backgroundColor: NFC_COLOR }} /> NFC</span>
-        {playoffCutoffs.length > 0 && <span className="flex items-center gap-1.5"><span className="w-4 border-t-2 border-dashed border-[var(--muted)]" /> Top 5 make the playoffs</span>}
+        {playoffCutoffs.length > 0 && <span className="flex items-center gap-1.5"><span className="w-4 border-t-2 border-dashed border-[var(--muted)]" /> Top {lpSpots()} make the playoffs</span>}
         {wildcardManagers.size > 0 && (
           <span className="flex items-center gap-1.5">
-            <span className="w-3 h-3 rounded-sm border-2 border-dashed" style={{ borderColor: WILDCARD_COLOR }} /> Wild card (best <Abbr term="PF" /> outside top 5)
+            <span className="w-3 h-3 rounded-sm border-2 border-dashed" style={{ borderColor: WILDCARD_COLOR }} /> Wild card (best <Abbr term="PF" /> outside top {lpSpots()})
           </span>
         )}
       </div>

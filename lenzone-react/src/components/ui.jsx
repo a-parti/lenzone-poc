@@ -39,13 +39,12 @@ const navTab = active => `inline-flex min-h-10 shrink-0 items-center gap-1.5 whi
 // Sticky row of section links with scroll-spy: the section in view is highlighted (see navTab).
 // Sections are elements with id `${prefix}${id}`.
 // `onJump(id)` runs first (e.g. to expand a collapsed section) and the scroll follows a frame later.
-export function JumpBar({ items, prefix = '', label = 'Jump to a section', onJump = null, sticky = true }) {
+// Which of a list of sections (ids `${prefix}${id}`) the reader is in: the last one whose top has
+// passed a line a third of the way down the screen.
+function useActiveSection(items, prefix) {
   const [active, setActive] = useState(items[0]?.[0] ?? null);
-  const go = (id) => {
-    if (onJump) onJump(id);
-    requestAnimationFrame(() => document.getElementById(`${prefix}${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
-  };
   useEffect(() => {
+    if (!items.length) return undefined;
     const ids = items.map(([id]) => id);
     const update = () => {
       const line = window.innerHeight * 0.33;
@@ -61,6 +60,38 @@ export function JumpBar({ items, prefix = '', label = 'Jump to a section', onJum
     window.addEventListener('resize', update);
     return () => { window.removeEventListener('scroll', update); window.removeEventListener('resize', update); };
   }, [items, prefix]);
+  return active;
+}
+
+// Second row of a JumpBar: the sub-sections of the section you're in (e.g. Scoreboard's Games,
+// Scores chart...). Smaller chips so the two levels read as main / sub.
+function SubJumpRow({ prefix, items, onJump, label }) {
+  const active = useActiveSection(items, prefix);
+  const go = (id) => {
+    if (onJump) onJump(id);
+    requestAnimationFrame(() => document.getElementById(`${prefix}${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  };
+  return (
+    <ScrollCue showHint={false} fadeVar="--bg" scrollerClassName="scroll-thin">
+      <div className="flex w-max min-w-full items-center gap-1 px-1 pt-1.5 pr-6">
+        <span className="shrink-0 pl-1 pr-1 text-[10px] font-bold uppercase tracking-wider text-[var(--muted)]">{label}</span>
+        {items.map(([id, text]) => (
+          <button key={id} type="button" onClick={() => go(id)} aria-current={active === id ? 'true' : undefined}
+            className={`shrink-0 rounded-full border px-2.5 py-1 text-xs font-semibold transition-colors ${active === id ? 'border-[var(--accent)]/50 bg-[var(--accent)]/12 text-[var(--accent)]' : 'border-[var(--border)] bg-[var(--surface)]/70 text-[var(--text2)] hover:text-[var(--text)]'}`}>{text}</button>
+        ))}
+      </div>
+    </ScrollCue>
+  );
+}
+
+// `subItems`: optional { [sectionId]: { prefix, items, onJump } } -- while you're in that section, a
+// second row lists its own sub-sections.
+export function JumpBar({ items, prefix = '', label = 'Jump to a section', onJump = null, sticky = true, subItems = null }) {
+  const active = useActiveSection(items, prefix);
+  const go = (id) => {
+    if (onJump) onJump(id);
+    requestAnimationFrame(() => document.getElementById(`${prefix}${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  };
   return (
     <nav aria-label={label} className={sticky ? "sticky top-[var(--sticky-top,0px)] z-30 bg-[var(--bg)]/85 py-1.5 backdrop-blur-md" : "py-1"}>
       <ScrollCue showHint={false} fadeVar="--surface2" scrollerClassName="scroll-thin">
@@ -72,6 +103,10 @@ export function JumpBar({ items, prefix = '', label = 'Jump to a section', onJum
           ))}
         </div>
       </ScrollCue>
+      {subItems?.[active] && (
+        <SubJumpRow key={active} prefix={subItems[active].prefix} items={subItems[active].items} onJump={subItems[active].onJump}
+          label={`In ${items.find(([id]) => id === active)?.[1] || ''}`} />
+      )}
     </nav>
   );
 }

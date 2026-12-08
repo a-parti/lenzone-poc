@@ -152,14 +152,17 @@ export default function DraftBoardTab({ afcDraft, nfcDraft, afcRosterIdMap, nfcR
             <div className="grid min-w-[64rem] gap-2 lg:min-w-0" style={{ gridTemplateColumns: `1.75rem repeat(${teamsPerRound}, minmax(0, 1fr))` }}>
               <div />
               {Array.from({ length: teamsPerRound }, (_, i) => (
-                <button key={i} type="button" style={{ gridColumn: i + 2, gridRow: 1 }}
+                // A div acting as a button: the team name inside is itself a button (opens the roster),
+                // and a button can't contain another button.
+                <div key={i} role="button" tabIndex={0} style={{ gridColumn: i + 2, gridRow: 1 }}
                   onMouseEnter={() => setHoverTeam(slotTeam[i + 1] || null)} onMouseLeave={() => setHoverTeam(null)}
                   onClick={() => setPinnedTeam(t => (t === slotTeam[i + 1] ? null : slotTeam[i + 1] || null))}
+                  onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); setPinnedTeam(t => (t === slotTeam[i + 1] ? null : slotTeam[i + 1] || null)); } }}
                   aria-pressed={pinnedTeam != null && pinnedTeam === slotTeam[i + 1]}
-                  className={`min-w-0 rounded-md px-0.5 py-0.5 text-center text-[10px] font-semibold uppercase tracking-wide transition-colors ${focusTeam && focusTeam === slotTeam[i + 1] ? 'bg-[var(--accent)]/15 text-[var(--accent)]' : 'text-[var(--muted)] hover:bg-[var(--surface2)]'}`}>
+                  className={`min-w-0 cursor-pointer rounded-md px-0.5 py-0.5 text-center text-[10px] font-semibold uppercase tracking-wide transition-colors ${focusTeam && focusTeam === slotTeam[i + 1] ? 'bg-[var(--accent)]/15 text-[var(--accent)]' : 'text-[var(--muted)] hover:bg-[var(--surface2)]'}`}>
                   <span className="block leading-tight">Pick #{i + 1}</span>
                   {slotTeam[i + 1] && <TeamName manager={slotTeam[i + 1]} conf={conf} showLogo={false} wrap className="max-w-full justify-center text-[11px] normal-case tracking-normal text-[var(--text2)]" />}
-                </button>
+                </div>
               ))}
               {rounds.map((round, ri) => (
                 <React.Fragment key={round}>

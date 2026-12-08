@@ -140,7 +140,7 @@ function MoveItem({ t, playersDB }) {
           </div>
         ))}
       </div>
-      <span className="shrink-0 text-right text-[11px] leading-tight text-[var(--muted)]">
+      <span className="w-16 shrink-0 text-right text-[11px] leading-tight text-[var(--muted)]">
         <span className="block font-semibold uppercase tracking-wide">{TYPE_LABEL[t.type]}</span>
         {t.created && <span className="block">{relativeTime(t.created)}</span>}
       </span>

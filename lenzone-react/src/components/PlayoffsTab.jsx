@@ -173,7 +173,7 @@ function TeamRow({ team, score, placeholder, conf, activeManager, onHover, onSel
   const teamKey = `${conf}:${team.manager}`;
   const isActive = activeManager === teamKey;
   const isDimmed = activeManager && !isActive;
-  const isPfWildcard = team.seed === 6;
+  const isPfWildcard = team.status === 'WILDCARD';
   const displayRank = team.rank ?? team.seed;
 
   return (

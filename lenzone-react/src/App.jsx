@@ -35,7 +35,7 @@ import SkyLayer from './components/SkyLayer';
 import WeekGames from './components/WeekGames';
 import GrabbableFootball from './components/GrabbableFootball';
 import DancingStickmen from './components/DancingStickmen';
-import SettingsMenu, { ModeToggle } from './components/SettingsMenu';
+import SettingsMenu, { ModeToggle, LeagueSwitcher } from './components/SettingsMenu';
 import TeamMiniLogo from './components/TeamMiniLogo';
 import { weekTeamResults, allPlayLuck, seasonHeat, sitStartAccuracy, teamBoomBust, seasonVsProjection, weeklyBenchPoints, tradeFleece, LAST_PROJECTED_WEEK, waiverWire, draftValue } from './lib/funStats';
 import { RosterModalProvider } from './context/RosterModalContext';
@@ -60,6 +60,7 @@ import { scoringFieldFor, computeRosterProjection, computeBlendedRosterScore, bu
 import { Button, TeamPicker, useEscapeKey, SkeletonRows } from './components/shared';
 import ExportControls from './components/ExportControls';
 import { CardHeader, Segmented, WeekStepper, useWeekSwipe, JumpBar } from './components/ui';
+import { setPlayoffFormat, formatFor, LENZONE_FORMAT, formatKey, lpSpots, hasWildcard, byeSpots, playoffSpots, toiletLabel, usesLp } from './lib/playoffFormat';
 import useElementPngExport from './hooks/useElementPngExport';
 import { copyTextToClipboard } from './lib/clipboard';
 import { defaultBrowseWeek, sleeperCurrentWeek, effectiveNflWeek } from './lib/weekSelection';
@@ -75,6 +76,8 @@ const SEASON_WEEKS = 14;
 // Weeks 15-17 are real, selectable weeks on Scoreboard and Match (the bracket games), not regular-season weeks.
 const LAST_WEEK = Math.max(SEASON_WEEKS, ...PLAYOFF_WEEKS);
 const SEASON_YEAR = "2026";
+// Stands in for the second league when someone views a single Sleeper league of their own.
+const EMPTY_SECOND_LEAGUE = { name: "", rosters: [], rosterIdMap: {} };
 const EMPTY_OBJECT = Object.freeze({});
 
 // Fallback rosters, only used if the Sleeper API is unreachable
@@ -327,7 +330,11 @@ function BadgeKey() {
 const LEAGUE_PAGES = [['standings', 'Standings'], ['matchups', 'Scoreboard'], ['stats', 'Stats'], ['players', 'Rosters & Moves']];
 // Rosters & Moves sub-sections (ids lg-<key>) for its in-section link row.
 const LEAGUE_SECTIONS = [['activity', 'Activity'], ['search', 'Player Search'], ['rosters', 'Rosters'], ['draft', 'Draft Board']];
-const SECTION_SCROLL = 'scroll-mt-[calc(var(--sticky-top,0px)+3.5rem)]';
+// Room for the sticky League bar (main row + sub-section row) when jumping to a section.
+const SECTION_SCROLL = 'scroll-mt-[calc(var(--sticky-top,0px)+6.5rem)]';
+const SUB_SCROLL = 'scroll-mt-[calc(var(--sticky-top,0px)+6.5rem)]';
+// Stats groups (kept in step with GROUPS in GraphsTab.jsx, which is lazy-loaded).
+const STATS_SECTIONS = [['luckform', 'Luck & Form'], ['trades', 'Trades'], ['waivers', 'Waivers'], ['trends', 'Season Trends']];
 
 const STANDINGS_SORT_ACCESSORS = {
   rank: item => item.rank,
@@ -387,9 +394,9 @@ function SeedPill({ postseason, conf }) {
   return (
     <span
       className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-bold ${pill.className}`}
-      title={postseason.status === 'WILDCARD' ? 'Wild card: the 6th seed goes to the highest-PF team outside the top 5' : undefined}
+      title={postseason.status === 'WILDCARD' ? `Wild card: seed ${playoffSpots()} goes to the highest-PF team outside the top ${lpSpots()}` : undefined}
     >
-      {conf ? `${conf} ` : ''}#{postseason.seed} {pill.label}
+      {conf ? `${conf} ` : ''}#{postseason.seed} {postseason.status === 'TOILET_BOWL' ? toiletLabel() : pill.label}
     </span>
   );
 }
@@ -409,12 +416,13 @@ const SCENARIO_TONE = { pos: 'text-[var(--pos)]', live: 'text-[var(--live)]', mu
 // Outside the top 5 the seed is 6 (the PF wild card) or 7-12 (Toilet Bowl, in LP order). The worst seed
 // is the team's LP position (never 6, since that is the wild card). If a team ranked below it were to take
 // the wild card on PF it would slide one more spot; that is rare and not counted, but the footnote says so.
-const worstSeed = r => (r <= 5 ? r : Math.max(7, Math.min(12, r)));
+const worstSeed = r => (r <= lpSpots() || !hasWildcard() ? r : Math.max(lpSpots() + 2, r));
 const seedChip = (r, worst) => {
   if (r == null) return { main: '—', sub: '', tone: 'text-[var(--muted)]' };
-  if (r <= 2) return { main: `#${r}`, sub: 'Bye', tone: 'text-[var(--pos)]' };
-  if (r <= 5) return { main: `#${r}`, sub: 'In', tone: 'text-[var(--accent)]' };
-  return worst ? { main: `#${worstSeed(r)}`, sub: 'Toilet Bowl', tone: 'text-[var(--muted)]' } : { main: 'WC', sub: 'via PF', tone: 'text-[var(--live)]' };
+  if (r <= byeSpots()) return { main: `#${r}`, sub: 'Bye', tone: 'text-[var(--pos)]' };
+  if (r <= lpSpots()) return { main: `#${r}`, sub: 'In', tone: 'text-[var(--accent)]' };
+  if (worst || !hasWildcard()) return { main: `#${worstSeed(r)}`, sub: toiletLabel(), tone: 'text-[var(--muted)]' };
+  return { main: 'WC', sub: 'via PF', tone: 'text-[var(--live)]' };
 };
 const bestLabel = r => { const c = seedChip(r, false); return c.sub ? `${c.main} ${c.sub}` : c.main; };
 const worstLabel = r => { const c = seedChip(r, true); return c.sub ? `${c.main} ${c.sub}` : c.main; };
@@ -439,19 +447,26 @@ function PlayoffRace({ rows, conf, latestCompletedWeek, scenarios }) {
   const notes = new Map();
   const addNote = (manager, text, tone) => notes.set(manager, [...(notes.get(manager) || []), { text, tone }]);
   const sortedByLp = [...rows].sort((a, b) => b.totalPts - a.totalPts || b.pf - a.pf);
-  if (sortedByLp.length >= 7) {
-    const fifth = sortedByLp[4];
+  // The last LP seed (5th in LENZONE) and, with a wild card, the PF race behind it.
+  const L = lpSpots();
+  const nth = n => `${n}${n % 10 === 1 && n % 100 !== 11 ? 'st' : n % 10 === 2 && n % 100 !== 12 ? 'nd' : n % 10 === 3 && n % 100 !== 13 ? 'rd' : 'th'}`;
+  const lastSpot = `${nth(L)} spot`;
+  if (L > 0 && sortedByLp.length > L + 1) {
+    const fifth = sortedByLp[L - 1];
     sortedByLp.forEach((t, i) => {
       const rank = i + 1;
-      if (rank !== 5 && rank !== 6 && Math.abs(t.totalPts - fifth.totalPts) > LAST_SPOT_LP_RANGE) return;
+      if (rank !== L && rank !== L + 1 && Math.abs(t.totalPts - fifth.totalPts) > LAST_SPOT_LP_RANGE) return;
       const diff = t.totalPts - fifth.totalPts;
-      const inSpot = rank <= 5;
-      const text = rank === 5 ? <>Holds the 5th spot on <Abbr term="LP" /></>
-        : inSpot ? <>{lp(diff)} <Abbr term="LP" /> ahead of the 5th spot</>
-        : diff === 0 ? <>Tied with the 5th spot on <Abbr term="LP" /></> : <>{lp(-diff)} <Abbr term="LP" /> behind the 5th spot</>;
+      const inSpot = rank <= L;
+      // LENZONE counts the gap in LP; other leagues in games (2 LP = 1 win).
+      const gap = d => (usesLp() ? <>{lp(d)} <Abbr term="LP" /></> : <>{lp(d / 2)} {d === 2 ? 'game' : 'games'}</>);
+      const on = usesLp() ? <>on <Abbr term="LP" /></> : 'by record';
+      const text = rank === L ? <>Holds the {lastSpot} {on}</>
+        : inSpot ? <>{gap(diff)} ahead of the {lastSpot}</>
+        : diff === 0 ? <>Tied with the {lastSpot} {on}</> : <>{gap(-diff)} behind the {lastSpot}</>;
       addNote(t.manager, text, inSpot ? 'text-[var(--live)]' : 'text-[var(--muted)]');
     });
-    const outside = sortedByLp.slice(5).sort((a, b) => b.pf - a.pf || b.totalPts - a.totalPts).slice(0, 4);
+    const outside = !hasWildcard() ? [] : sortedByLp.slice(L).sort((a, b) => b.pf - a.pf || b.totalPts - a.totalPts).slice(0, 4);
     outside.forEach((t, i) => addNote(t.manager,
       i === 0 ? <>{final ? 'Won' : 'Holds'} the wild card on <Abbr term="PF" /></> : <>{(outside[0].pf - t.pf).toFixed(1)} <Abbr term="PF" /> behind the wild card</>,
       i === 0 ? 'text-[var(--live)]' : 'text-[var(--muted)]'));
@@ -496,13 +511,16 @@ function PlayoffRace({ rows, conf, latestCompletedWeek, scenarios }) {
     return c.winIntra ? `Win the ${conf} game, lose the ${otherConf} game` : `Lose the ${conf} game, win the ${otherConf} game`;
   };
   const comboResult = c => {
-    if (c.maxRank <= 5) return { text: `in, ${c.minRank === c.maxRank ? `seed #${c.minRank}` : `seed #${c.minRank} to #${c.maxRank}`}`, tone: 'pos' };
-    if (c.minRank <= 5) return { text: `needs help: seed #${c.minRank} at best, seed #${worstSeed(c.maxRank)} (Toilet Bowl) at worst`, tone: 'live' };
-    return { text: `wild card on PF, otherwise seed #${worstSeed(c.minRank)}${worstSeed(c.minRank) === worstSeed(c.maxRank) ? '' : ` to #${worstSeed(c.maxRank)}`} (Toilet Bowl)`, tone: 'muted' };
+    if (c.maxRank <= L) return { text: `in, ${c.minRank === c.maxRank ? `seed #${c.minRank}` : `seed #${c.minRank} to #${c.maxRank}`}`, tone: 'pos' };
+    if (c.minRank <= L) return { text: `needs help: seed #${c.minRank} at best, seed #${worstSeed(c.maxRank)} (${toiletLabel()}) at worst`, tone: 'live' };
+    const outRange = `seed #${worstSeed(c.minRank)}${worstSeed(c.minRank) === worstSeed(c.maxRank) ? '' : ` to #${worstSeed(c.maxRank)}`} (${toiletLabel()})`;
+    return { text: hasWildcard() ? `wild card on PF, otherwise ${outRange}` : `out: ${outRange}`, tone: 'muted' };
   };
 
   const N = ({ m, c = conf }) => <TeamName manager={m} conf={c} showLogo={false} className="inline font-semibold text-[var(--text)]" />;
   const fmtLp = n => (Number.isInteger(n) ? n : n.toFixed(1));
+  // An LP total as LENZONE shows it ("16 LP"), or as wins in other leagues ("8 wins").
+  const amt = n => (usesLp() ? <>{fmtLp(n)} <Abbr term="LP" /></> : <>{fmtLp(n / 2)} {n === 2 ? 'win' : 'wins'}</>);
   const fmtPf = n => Math.abs(n).toFixed(1);
   // Words for "which of a rival's own results" make something happen. A rival plays one in-conference
   // game (unless it's against you, then it's already decided) and one cross-conference game.
@@ -535,7 +553,7 @@ function PlayoffRace({ rows, conf, latestCompletedWeek, scenarios }) {
     const tie = t.outcomes.filter(o => o.cmp === 0);
     return (
       <li key={t.manager}>
-        <N m={t.manager} /> <span className="text-[var(--muted)]">({fmtLp(t.lp)} <Abbr term="LP" />{t.vsTeam ? ', your opponent' : ''})</span>:{' '}
+        <N m={t.manager} /> <span className="text-[var(--muted)]">({amt(t.lp)}{t.vsTeam ? ', your opponent' : ''})</span>:{' '}
         {pass.length > 0 && <>passes you if {condWords(pass, t)}</>}
         {pass.length > 0 && tie.length > 0 && '; '}
         {tie.length > 0 && <>{pass.length ? 'ties you' : 'can only tie you'} if {condWords(tie, t)} ({pfTie(t.pfGap)})</>}.
@@ -587,8 +605,8 @@ function PlayoffRace({ rows, conf, latestCompletedWeek, scenarios }) {
     return (
       <div className="mt-1.5 space-y-2 border-t border-[var(--border)]/60 pt-1.5">
         <div>
-          You finish at <b className="text-[var(--text)]">{fmtLp(c.myLp)} <Abbr term="LP" /></b> (now {fmtLp(s.lp)}).{' '}
-          <N m={s.opponent} /> {c.winIntra ? 'stays at' : 'goes to'} {fmtLp(oppLp)} <Abbr term="LP" />
+          You finish at <b className="text-[var(--text)]">{amt(c.myLp)}</b> (now {usesLp() ? fmtLp(s.lp) : fmtLp(s.lp / 2)}).{' '}
+          <N m={s.opponent} /> {c.winIntra ? 'stays at' : 'goes to'} {amt(oppLp)}
           {s.crossOpponent ? <>, plus 1 if they win their {otherConf} game</> : null}.
           {s.crossOpponent && <> Your {otherConf} game vs <N m={s.crossOpponent} c={otherConf} /> only moves your own <Abbr term="LP" />.</>}
         </div>
@@ -604,16 +622,16 @@ function PlayoffRace({ rows, conf, latestCompletedWeek, scenarios }) {
         ) : <div><b className="text-[var(--text)]">Nobody else can pass you</b>, so the seed is set.</div>}
         <div className={`font-semibold ${SCENARIO_TONE[comboResult(c).tone]}`}>
           {c.minRank === c.maxRank
-            ? <>Result: seed #{c.minRank <= 5 ? c.minRank : worstSeed(c.minRank)}{c.minRank > 5 ? ' (Toilet Bowl) unless you win the wild card' : ''}.</>
-            : <>Result: seed #{c.minRank <= 5 ? c.minRank : worstSeed(c.minRank)} if none of them get past you, down to #{worstSeed(c.maxRank)}{c.maxRank > 5 ? ' (Toilet Bowl)' : ''} if as many as possible do{c.maxRank > 5 ? ', unless you win the wild card' : ''}.</>}
+            ? <>Result: seed #{worstSeed(c.minRank)}{c.minRank > L ? ` (${toiletLabel()})${hasWildcard() ? ' unless you win the wild card' : ''}` : ''}.</>
+            : <>Result: seed #{worstSeed(c.minRank)} if none of them get past you, down to #{worstSeed(c.maxRank)}{c.maxRank > L ? ` (${toiletLabel()})` : ''} if as many as possible do{c.maxRank > L && hasWildcard() ? ', unless you win the wild card' : ''}.</>}
         </div>
         {c.below.length > 0 && (
           <div className="text-[var(--muted)]">Can&apos;t catch you: {c.below.map((a, i) => <span key={a.manager}>{i > 0 && ', '}<N m={a.manager} /></span>)}.</div>
         )}
-        {c.maxRank > 5 && (
+        {c.maxRank > L && hasWildcard() && (
           <div>
             <b className="text-[var(--live)]">Wild card race in this scenario:</b>
-            {wildCardPool(team.manager, c.pool, c.minRank > 5)}
+            {wildCardPool(team.manager, c.pool, c.minRank > L)}
           </div>
         )}
       </div>
@@ -622,8 +640,8 @@ function PlayoffRace({ rows, conf, latestCompletedWeek, scenarios }) {
 
   // Overall wild card pool (any result): teams whose worst finish is outside the top 5.
   const overallPool = me => Object.entries(sc)
-    .filter(([m, x]) => m !== me && x.worstRank > 5)
-    .map(([m, x]) => ({ manager: m, pf: byManager.get(m)?.pf ?? 0, always: x.bestRank > 5 }));
+    .filter(([m, x]) => m !== me && x.worstRank > L)
+    .map(([m, x]) => ({ manager: m, pf: byManager.get(m)?.pf ?? 0, always: x.bestRank > L }));
 
   const detail = (team, s) => (
     <li className="space-y-2 border-b border-[var(--border)]/60 bg-[var(--surface2)]/60 px-3 py-3 text-xs leading-relaxed text-[var(--text2)] sm:px-4">
@@ -650,24 +668,26 @@ function PlayoffRace({ rows, conf, latestCompletedWeek, scenarios }) {
       ) : (
         <>
           <div>
-            <b className="text-[var(--text)]">Best finish: {s.bestRank <= 5 ? `seed #${s.bestRank}` : 'wild card (PF)'}.</b>{' '}
+            <b className="text-[var(--text)]">Best finish: {s.bestRank <= L ? `seed #${s.bestRank}` : hasWildcard() ? 'wild card (PF)' : `seed #${s.bestRank} (out)`}.</b>{' '}
             Win every remaining game
             {s.bestNeeded.length > 0 && <>, and: {s.bestNeeded.map((g, i) => <span key={i}>{i > 0 && '; '}{gameName(g)}</span>)}</>}.
           </div>
           <div>
-            <b className="text-[var(--text)]">Worst finish: seed #{worstSeed(s.worstRank)}{s.worstRank > 5 ? ' (Toilet Bowl)' : ''}.</b>{' '}
-            {s.worstRank <= 5 ? 'Even if you lose' : 'If you lose'} every remaining game
+            <b className="text-[var(--text)]">Worst finish: seed #{worstSeed(s.worstRank)}{s.worstRank > L ? ` (${toiletLabel()})` : ''}.</b>{' '}
+            {s.worstRank <= L ? 'Even if you lose' : 'If you lose'} every remaining game
             {s.worstNeeded.length > 0 && <>, and: {s.worstNeeded.map((g, i) => <span key={i}>{i > 0 && '; '}{gameName(g)}</span>)}</>}.
           </div>
         </>
       )}
-      {s.worstRank > 5 && (
+      {s.worstRank > L && hasWildcard() && (
         <div>
-          <b className="text-[var(--live)]">Wild card (seed 6), any result:</b>
-          {wildCardPool(team.manager, overallPool(team.manager), s.bestRank > 5)}
+          <b className="text-[var(--live)]">Wild card (seed {L + 1}), any result:</b>
+          {wildCardPool(team.manager, overallPool(team.manager), s.bestRank > L)}
         </div>
       )}
-      <div className="text-[11px] text-[var(--muted)]">Seeds 1-5 are by <Abbr term="LP" />. An <Abbr term="LP" /> tie goes to whoever has more season <Abbr term="PF" /> after this week, so the PF gaps shown are as of now. Seed 6 is the <Abbr term="PF" /> wild card. Seeds 7-12 follow <Abbr term="LP" />; if a team below you took the wild card, you&apos;d slide down one more spot.</div>
+      <div className="text-[11px] text-[var(--muted)]">{hasWildcard()
+        ? <>Seeds 1-{L} are by <Abbr term="LP" />. An <Abbr term="LP" /> tie goes to whoever has more season <Abbr term="PF" /> after this week, so the PF gaps shown are as of now. Seed {L + 1} is the <Abbr term="PF" /> wild card. Seeds {L + 2} and below follow <Abbr term="LP" />; if a team below you took the wild card, you&apos;d slide down one more spot.</>
+        : <>Seeds 1-{L} go by record. A tie in record goes to whoever has more season <Abbr term="PF" /> after this week, so the PF gaps shown are as of now.</>}</div>
     </li>
   );
 
@@ -678,7 +698,7 @@ function PlayoffRace({ rows, conf, latestCompletedWeek, scenarios }) {
         <span className="flex flex-1 items-center justify-start gap-2">
           {head('seed', 'Seed', 'justify-start')}<span>·</span>{head('team', 'Team', 'justify-start')}
         </span>
-        <span className="hidden sm:block w-14 text-right">{head('lp', 'LP', 'w-full')}</span>
+        <span className="hidden sm:block w-14 text-right">{head('lp', usesLp() ? 'LP' : 'Record', 'w-full')}</span>
         <span className="hidden sm:block w-14 text-right">{head('pf', 'PF', 'w-full')}</span>
         <span className="hidden sm:block w-[4.25rem] text-right">{head('best', 'Best', 'w-full', 'Best seed still possible')}</span>
         <span className="hidden sm:block w-[4.25rem] text-right">{head('worst', 'Worst', 'w-full', 'Worst seed still possible')}</span>
@@ -706,7 +726,7 @@ function PlayoffRace({ rows, conf, latestCompletedWeek, scenarios }) {
                       {byeClinched ? <b className="text-[11px] text-[var(--pos)]">Bye clinched</b> : clinched ? <b className="text-[11px] text-[var(--pos)]">Clinched</b> : null}
                     </span>
                     <span className="block text-[11px] tabular-nums text-[var(--muted)] sm:hidden">
-                      {row.totalPts.toFixed(1)} <Abbr term="LP" /> · {row.pf.toFixed(1)} <Abbr term="PF" />
+                      {usesLp() ? <>{row.totalPts.toFixed(1)} <Abbr term="LP" /></> : row.overallRecord} · {row.pf.toFixed(1)} <Abbr term="PF" />
                       {s && <> · {bestLabel(s.bestRank)} best, {worstLabel(s.worstRank)} worst</>}
                     </span>
                     {rowNotes.length > 0 && (
@@ -722,7 +742,7 @@ function PlayoffRace({ rows, conf, latestCompletedWeek, scenarios }) {
                     )}
                   </span>
                 </span>
-                <span className={stat}>{row.totalPts.toFixed(1)}</span>
+                <span className={stat}>{usesLp() ? row.totalPts.toFixed(1) : row.overallRecord}</span>
                 <span className={stat}>{row.pf.toFixed(1)}</span>
                 <SeedChip rank={s?.bestRank} />
                 <SeedChip rank={s?.worstRank} worst />
@@ -732,7 +752,7 @@ function PlayoffRace({ rows, conf, latestCompletedWeek, scenarios }) {
                 </span>
               </li>
               {isOpen && s && detail(team, s)}
-              {bySeed && team.seed === 6 && (
+              {bySeed && team.seed === playoffSpots() && (
                 <li className="flex items-center gap-2 border-b border-[var(--border)]/60 bg-[var(--surface2)] px-3 py-1 text-[11px] font-bold uppercase tracking-wide text-[var(--muted)] sm:px-4" aria-label="Playoff cut line">
                   <span className="h-0.5 flex-1 bg-[var(--border2)]" />Cut line<span className="h-0.5 flex-1 bg-[var(--border2)]" />
                 </li>
@@ -800,8 +820,19 @@ function StandingsRules() {
     <div className="bg-[var(--surface)] border border-[var(--border)] rounded-xl px-4 py-3 shadow-sm">
       <ul className="space-y-2 text-sm text-[var(--text2)] list-disc pl-5">
         <li><b className="text-[var(--text)]">Every week your one score plays two games:</b> one against a team in your conference (a win is worth 2 League Points, or <Abbr term="LP" />) and one against a team in the other conference (a win is worth 1 <Abbr term="LP" />). Ties are worth half.</li>
-        <li><b className="text-[var(--text)]">6 of 12 teams in each conference make the playoffs.</b> Seeds 1–5 go to the most <Abbr term="LP" /> (total points, or <Abbr term="PF" />, breaks ties). Seed 6, the wild card, goes to whoever has scored the most total points among everyone else.</li>
-        <li><b className="text-[var(--text)]">Seeds 1 and 2 get a first-round bye.</b> Everyone outside the top 6 plays in the Toilet Bowl. In the full table, the tag under each rank shows the seed if the season ended today: BYE, PO (playoff), WC (wild card) or TB (toilet bowl).</li>
+        {toiletLabel() === 'Toilet Bowl' ? (
+          // LENZONE's own rules.
+          <>
+          <li><b className="text-[var(--text)]">6 of 12 teams in each conference make the playoffs.</b> Seeds 1–5 go to the most <Abbr term="LP" /> (total points, or <Abbr term="PF" />, breaks ties). Seed 6, the wild card, goes to whoever has scored the most total points among everyone else.</li>
+          <li><b className="text-[var(--text)]">Seeds 1 and 2 get a first-round bye.</b> Everyone outside the top 6 plays in the Toilet Bowl. In the full table, the tag under each rank shows the seed if the season ended today: BYE, PO (playoff), WC (wild card) or TB (toilet bowl).</li>
+          </>
+        ) : (
+          // Someone else's league, viewed with its own playoff size.
+          <li><b className="text-[var(--text)]">The top {playoffSpots()} make the playoffs.</b> {hasWildcard()
+            ? <>Seeds 1–{lpSpots()} go to the best record (<Abbr term="PF" /> breaks ties). Seed {lpSpots() + 1}, the wild card, goes to whoever has scored the most total points among everyone else.</>
+            : <>Seeds go by record, with <Abbr term="PF" /> breaking ties.</>}
+            {byeSpots() > 0 ? <> Seeds 1–{byeSpots()} get a first-round bye.</> : null}</li>
+        )}
         <li><b className="text-[var(--text)]">Playoff odds</b> play out the rest of the season 10,000 times using each team's scoring so far, shown as a percentage with the change since last week. 100% means clinched. On a computer, hover the number to see how it's calculated. Hover (or press and hold) an <Abbr term="LP" />, <Abbr term="PF" />, <Abbr term="PA" /> or <Abbr term="wPA" /> anywhere on the site to see what it means.</li>
         <li>
           <b className="text-[var(--text)]">Badges under team names</b> count how many times each has happened this season (×2 = twice). Tap a badge on a team to see what it means.
@@ -851,6 +882,8 @@ function StandingsTable({ conf, rows: standingRows, afcData, nfcData, latestComp
   const myTeam = useMyTeam();
   const [sortKey, setSortKey] = useState('rank');
   const [sortDir, setSortDir] = useState('asc');
+  // Weighted PA only means something with cross-conference games; a single league shows plain PA.
+  const hasCrossGames = rows.some(r => r.interConfRecord && r.interConfRecord !== '0-0');
   const postseasonByManager = new Map((whole ? ['AFC', 'NFC'] : [conf]).flatMap(c =>
     buildPostseasonSeeds(rows.filter(r => !whole || r.conf === c), c)).map(team => [team.manager, team]));
   const secondaryName = (manager, rowConf) => (nameDisplayMode === 'teams' ? getRealName(afcData, nfcData, manager, rowConf) : manager);
@@ -905,9 +938,9 @@ function StandingsTable({ conf, rows: standingRows, afcData, nfcData, latestComp
               <SortHeader label="#" sortKey="rank" activeKey={sortKey} dir={sortDir} onClick={handleSort} title={`Rank. The tag under it is each team's seed ${latestCompletedWeek >= 14 ? 'in the postseason' : 'if the season ended today'}: BYE (seeds 1-2), PO (playoff), WC (wild card), TB (toilet bowl).`} />
               <SortHeader label={nameDisplayMode === 'teams' ? 'Team' : 'Manager'} sortKey="manager" activeKey={sortKey} dir={sortDir} onClick={handleSort} />
               {whole && <SortHeader label="Conf" sortKey="conf" activeKey={sortKey} dir={sortDir} onClick={handleSort} title="Conference" />}
-              <SortHeader label={<Abbr term="LP" />} sortKey="totalPts" activeKey={sortKey} dir={sortDir} onClick={handleSort} title={`${STANDINGS_PTS.long} (LP): 2 per in-conference win, 1 per cross-conference win.`} />
+              {usesLp() && <SortHeader label={<Abbr term="LP" />} sortKey="totalPts" activeKey={sortKey} dir={sortDir} onClick={handleSort} title={`${STANDINGS_PTS.long} (LP): 2 per in-conference win, 1 per cross-conference win.`} />}
               <SortHeader label={<Abbr term="PF" />} sortKey="pfTotal" activeKey={sortKey} dir={sortDir} onClick={handleSort} title="Points For: all the points you've scored, with the weekly average underneath. The tiebreaker and the wild card race." />
-              <SortHeader label={<Abbr term="wPA" />} sortKey="paTotal" activeKey={sortKey} dir={sortDir} onClick={handleSort} title="Weighted Points Against, weighted like the scoring: each week counts two-thirds your in-conference opponent's score and one-third your cross-conference opponent's. Weekly average underneath." />
+              <SortHeader label={hasCrossGames ? <Abbr term="wPA" /> : <Abbr term="PA" />} sortKey="paTotal" activeKey={sortKey} dir={sortDir} onClick={handleSort} title={hasCrossGames ? "Weighted Points Against, weighted like the scoring: each week counts two-thirds your in-conference opponent's score and one-third your cross-conference opponent's. Weekly average underneath." : 'Points Against: the total your opponents scored, with the weekly average underneath.'} />
               <SortHeader label="Record" sortKey="overall" activeKey={sortKey} dir={sortDir} onClick={handleSort} title="Overall W-L-T, with in-conference and cross-conference records underneath" />
               <SortHeader label="Playoff odds" sortKey="playoffPct" activeKey={sortKey} dir={sortDir} onClick={handleSort} title={PLAYOFF_ODDS_METHOD} />
               <SortHeader label="Last 4" sortKey="form" activeKey={sortKey} dir={sortDir} onClick={handleSort} title="Record over the last 4 weeks, counting both games each week. Hover a team for week-by-week results." />
@@ -922,13 +955,13 @@ function StandingsTable({ conf, rows: standingRows, afcData, nfcData, latestComp
               const other = rawOther && rawOther !== displayName(item.manager, item.conf) ? rawOther : null;
               const style = styleFor(item);
               const seedTag = postseason ? (SEED_TAG[postseason.status] || SEED_TAG.TOILET_BOWL) : null;
-              const seedLabel = postseason ? `#${postseason.seed} ${(SEED_PILL[postseason.status] || SEED_PILL.TOILET_BOWL).label}` : undefined;
+              const seedLabel = postseason ? `#${postseason.seed} ${postseason.status === 'TOILET_BOWL' || !SEED_PILL[postseason.status] ? toiletLabel() : SEED_PILL[postseason.status].label}` : undefined;
               return (
-              <tr key={item.manager} className={`hover:bg-[var(--surface2)]/50 transition-colors duration-150 ${item.manager === myTeam ? 'bg-[var(--accent)]/10' : ''} ${postseason?.seed <= 6 ? 'standings-playoff-team' : ''}`}>
+              <tr key={item.manager} className={`hover:bg-[var(--surface2)]/50 transition-colors duration-150 ${item.manager === myTeam ? 'bg-[var(--accent)]/10' : ''} ${postseason?.seed <= playoffSpots() ? 'standings-playoff-team' : ''}`}>
                 <td className="relative !pl-4 !pr-1 w-14 font-bold text-[var(--text2)]" title={seedLabel}>
                   {seedTag && <span aria-hidden="true" className={`absolute inset-y-1 left-0 w-1 rounded-r ${seedTag.bar}`} />}
                   <div className="leading-tight">{item.rank}</div>
-                  {seedTag && <div className={`text-[11px] font-bold leading-tight ${seedTag.text}`}><span className="sr-only">{seedLabel}</span><span aria-hidden="true">{seedTag.tag}</span></div>}
+                  {seedTag && <div className={`text-[11px] font-bold leading-tight ${seedTag.text}`}><span className="sr-only">{seedLabel}</span><span aria-hidden="true">{seedTag === SEED_TAG.TOILET_BOWL && toiletLabel() === 'Out' ? 'OUT' : seedTag.tag}</span></div>}
                 </td>
                 <td className="py-2 px-2">
                   <div className="flex items-center gap-x-2 min-w-0">
@@ -938,7 +971,7 @@ function StandingsTable({ conf, rows: standingRows, afcData, nfcData, latestComp
                   {other && <div className="text-[11px] font-normal leading-tight text-[var(--muted)]">{other}</div>}
                 </td>
                 {whole && <td className="py-2 px-2"><span className={`inline-block w-11 text-center text-[11px] font-bold py-0.5 rounded-full ${style.badge}`}>{item.conf}</span></td>}
-                <td className={`py-2 px-2 whitespace-nowrap font-bold tabular-nums ${style.text}`}>{item.totalPts.toFixed(1)}</td>
+                {usesLp() && <td className={`py-2 px-2 whitespace-nowrap font-bold tabular-nums ${style.text}`}>{item.totalPts.toFixed(1)}</td>}
                 {[['pf', item.pf, item.pfAvg], ['pa', item.paWeighted ?? item.pa, item.paWeightedAvg ?? null]].map(([key, total, avg]) => (
                   <td key={key} className="py-2 px-2 whitespace-nowrap tabular-nums">
                     <div className="font-semibold">{total.toFixed(1)}</div>
@@ -946,8 +979,8 @@ function StandingsTable({ conf, rows: standingRows, afcData, nfcData, latestComp
                   </td>
                 ))}
                 <td className="py-2 px-2 whitespace-nowrap font-semibold tabular-nums" title={`In-conference ${item.inConfRecord} · Cross-conference ${item.interConfRecord}`}>
-                  <div className="leading-tight">{item.overallRecord}</div>
-                  <div className="text-[11px] font-normal leading-tight text-[var(--muted)]">In {item.inConfRecord} · X {item.interConfRecord}</div>
+                  <div className={`leading-tight ${usesLp() ? '' : `font-bold ${style.text}`}`}>{item.overallRecord}</div>
+                  {usesLp() && <div className="text-[11px] font-normal leading-tight text-[var(--muted)]">In {item.inConfRecord} · X {item.interConfRecord}</div>}
                 </td>
                 <td className="py-2 px-2"><PlayoffOddsCell item={item} /></td>
                 <td className="py-2 px-2"><RecentForm form={item.form} /></td>
@@ -964,7 +997,7 @@ function StandingsTable({ conf, rows: standingRows, afcData, nfcData, latestComp
           Tap a team for its roster; the full stat columns stay on the desktop table. */}
       <div className={`${compact ? '' : 'md:hidden'} text-sm`}>
         <div className={`${MOBILE_STANDINGS_GRID} bg-[var(--surface2)] border-b border-[var(--border)] py-2 text-[11px] uppercase font-semibold text-[var(--text2)]`}>
-          {[['#', 'rank'], [nameDisplayMode === 'teams' ? 'Team' : 'Manager', 'manager'], ['Record', 'overall', 'hidden sm:block'], [<Abbr term="LP" />, 'totalPts'], ['Playoff odds', 'playoffPct']].map(([label, key, extra = ''], i) => (
+          {[['#', 'rank'], [nameDisplayMode === 'teams' ? 'Team' : 'Manager', 'manager'], ...(usesLp() ? [['Record', 'overall', 'hidden sm:block'], [<Abbr term="LP" />, 'totalPts']] : [[<Abbr term="PF" />, 'pfTotal', 'hidden sm:block'], ['Record', 'overall']]), ['Playoff odds', 'playoffPct']].map(([label, key, extra = ''], i) => (
             <button key={key} type="button" onClick={() => handleSort(key)} className={`font-semibold uppercase ${extra} ${i >= 2 ? 'text-right' : 'text-left'} ${sortKey === key ? 'text-[var(--text)]' : ''}`}>
               {label}{sortKey === key && <span className="ml-0.5">{sortDir === 'desc' ? '▼' : '▲'}</span>}
             </button>
@@ -975,7 +1008,7 @@ function StandingsTable({ conf, rows: standingRows, afcData, nfcData, latestComp
           const postseason = postseasonByManager.get(item.manager);
           const style = styleFor(item);
           return (
-          <div key={item.manager} className={`${MOBILE_STANDINGS_GRID} py-2 border-l-2 ${style.border} ${item.manager === myTeam ? 'bg-[var(--accent)]/10' : ''} ${postseason?.seed <= 6 ? 'standings-playoff-team' : ''}`}
+          <div key={item.manager} className={`${MOBILE_STANDINGS_GRID} py-2 border-l-2 ${style.border} ${item.manager === myTeam ? 'bg-[var(--accent)]/10' : ''} ${postseason?.seed <= playoffSpots() ? 'standings-playoff-team' : ''}`}
             title={postseason ? `#${postseason.seed} seed today` : undefined}>
             <span className="font-bold text-[var(--text2)] tabular-nums">{item.rank}</span>
             <div className="min-w-0">
@@ -991,8 +1024,8 @@ function StandingsTable({ conf, rows: standingRows, afcData, nfcData, latestComp
                 <span className="shrink-0"><PrizeBadges inline prizes={prizeBadges?.[`${item.conf}:${item.manager}`]} /></span>
               </div>
             </div>
-            <span className="hidden sm:block text-right tabular-nums font-semibold text-[var(--text2)]">{item.overallRecord}</span>
-            <span className={`text-right font-extrabold tabular-nums ${style.text}`}>{item.totalPts.toFixed(1)}</span>
+            <span className="hidden sm:block text-right tabular-nums font-semibold text-[var(--text2)]">{usesLp() ? item.overallRecord : item.pf.toFixed(0)}</span>
+            <span className={`text-right font-extrabold tabular-nums ${style.text}`}>{usesLp() ? item.totalPts.toFixed(1) : item.overallRecord}</span>
             <PlayoffOddsCell item={item} compact />
           </div>
           );
@@ -1194,7 +1227,11 @@ function weekFromHash() {
 
 export default function App() {
   const [afcLeagueId, setAfcLeagueId] = useState(() => localStorage.getItem('lenzone_afc_league_id') || AFC_LEAGUE_ID);
-  const [nfcLeagueId, setNfcLeagueId] = useState(() => localStorage.getItem('lenzone_nfc_league_id') || NFC_LEAGUE_ID);
+  const [nfcLeagueId, setNfcLeagueId] = useState(() => localStorage.getItem('lenzone_nfc_league_id') ?? NFC_LEAGUE_ID);
+  // Someone viewing their own Sleeper league(s) instead of LENZONE's. With only one league there is no
+  // second conference: no cross-conference games, and everything runs off the first league alone.
+  const customLeague = afcLeagueId.trim() !== AFC_LEAGUE_ID || nfcLeagueId.trim() !== NFC_LEAGUE_ID;
+  const singleLeague = !nfcLeagueId.trim();
   // Deep-linkable: the current tab lives in the URL hash (shareable/bookmarkable, and survives a
   // reload) rather than only in memory. A bare visit to the root URL (no hash at all) always opens
   // Standings; Home (the team picker) is one tap away on the header logo.
@@ -1301,6 +1338,13 @@ export default function App() {
 
   const [afcData, setAfcData] = useState({ name: "AFC Conference", rosters: [], rosterIdMap: {} });
   const [nfcData, setNfcData] = useState({ name: "NFC Conference", rosters: [], rosterIdMap: {} });
+  // Playoff format: LENZONE's (top 5 by LP + PF wild card) for LENZONE; for someone's own league, its
+  // own number of playoff teams by record, with the PF wild card off unless they turn it on.
+  const [customWildcard, setCustomWildcard] = useState(() => localStorage.getItem('lenzone_custom_wildcard') === 'true');
+  const toggleCustomWildcard = () => setCustomWildcard(v => { localStorage.setItem('lenzone_custom_wildcard', String(!v)); return !v; });
+  const customPlayoffTeams = afcData.playoffTeams || 6;
+  setPlayoffFormat(customLeague ? formatFor(customPlayoffTeams, customWildcard) : LENZONE_FORMAT);
+  const playoffFormatKey = formatKey();
 
   // Easter egg: picking ANY team plays a random clip from the shared public/sounds/generic/ pool,
   // plus a confetti burst.
@@ -1457,9 +1501,10 @@ export default function App() {
     ]);
     if (afcRes) setAfcData(afcRes);
     if (nfcRes) setNfcData(nfcRes);
+    else if (singleLeague) setNfcData(EMPTY_SECOND_LEAGUE);
     setNflState(stateRes);
-    setLoadError(!afcRes || !nfcRes);
-    if (afcRes && nfcRes) setLastUpdated(new Date());
+    setLoadError(!afcRes || (!singleLeague && !nfcRes));
+    if (afcRes && (nfcRes || singleLeague)) setLastUpdated(new Date());
     setLoading(false);
     setHasLoadedOnce(true);
   };
@@ -1667,6 +1712,23 @@ export default function App() {
     }
   };
 
+  // Settings menu: view your own Sleeper league(s), or go back to LENZONE's. Clears the picked
+  // "I am" team, since it belongs to the previous league.
+  const applyLeagueIds = (first, second) => {
+    setAfcLeagueId(first);
+    setNfcLeagueId(second);
+    localStorage.setItem('lenzone_afc_league_id', first);
+    localStorage.setItem('lenzone_nfc_league_id', second);
+    setActiveTab('standings');
+  };
+  const resetLeagueIds = () => {
+    setAfcLeagueId(AFC_LEAGUE_ID);
+    setNfcLeagueId(NFC_LEAGUE_ID);
+    localStorage.removeItem('lenzone_afc_league_id');
+    localStorage.removeItem('lenzone_nfc_league_id');
+    setActiveTab('standings');
+  };
+
   const handleLogout = () => {
     setIsAdmin(false);
     localStorage.removeItem('lenzone_admin');
@@ -1683,8 +1745,10 @@ export default function App() {
     localStorage.setItem('lenzone_charter', charterDraft);
   };
 
-  const afcManagers = afcData.rosters.length > 0 ? afcData.rosters.map(r => r.manager) : AFC_DEFAULT;
-  const nfcManagers = nfcData.rosters.length > 0 ? nfcData.rosters.map(r => r.manager) : NFC_DEFAULT;
+  // LENZONE's own names stand in while its leagues load; someone else's league has no stand-ins, and a
+  // single-league view has no second conference at all.
+  const afcManagers = afcData.rosters.length > 0 ? afcData.rosters.map(r => r.manager) : (customLeague ? [] : AFC_DEFAULT);
+  const nfcManagers = nfcData.rosters.length > 0 ? nfcData.rosters.map(r => r.manager) : (customLeague ? [] : NFC_DEFAULT);
   const myTeamConf = myTeamManager && afcManagers.includes(myTeamManager) ? "AFC" : myTeamManager && nfcManagers.includes(myTeamManager) ? "NFC" : null;
   const resolvedMyTeamManager = myTeamConf ? myTeamManager : null;
   const standingsConf = standingsConfPick || myTeamConf || "AFC";
@@ -1859,6 +1923,7 @@ export default function App() {
   // 14-Week Inter-Conference Schedule Generator (this app's own bracket, not a real Sleeper schedule)
   const schedule = useMemo(() => {
     const s = [];
+    if (singleLeague) return s;
     for (let week = 1; week <= SEASON_WEEKS; week++) {
       const shift = (week - 1) % 12;
       const shiftedNfc = [...nfcByDraft.slice(shift), ...nfcByDraft.slice(0, shift)];
@@ -1867,14 +1932,14 @@ export default function App() {
       }
     }
     return s;
-  }, [afcByDraft.join('|'), nfcByDraft.join('|')]);
+  }, [afcByDraft.join('|'), nfcByDraft.join('|'), singleLeague]);
 
   // Do not publish a temporary odds table while the league shells have loaded but their full
   // season schedules have not. That transient state otherwise seeds simulations with no games
   // and can briefly show arbitrary manager-order-based odds before the real standings arrive.
-  const hasStandingsData = afcData.rosters.length > 0 && nfcData.rosters.length > 0
+  const hasStandingsData = afcData.rosters.length > 0 && (singleLeague || nfcData.rosters.length > 0)
     && Object.keys(afcSeason.scheduleByWeek).length > 0
-    && Object.keys(nfcSeason.scheduleByWeek).length > 0;
+    && (singleLeague || Object.keys(nfcSeason.scheduleByWeek).length > 0);
 
   const { afcStandings, nfcStandings, allStats } = useMemo(() => {
     const crossRecords = computeCrossRecords(schedule, afcSeason, nfcSeason, latestCompletedWeek);
@@ -1940,7 +2005,7 @@ export default function App() {
       nfcStandings: decorate(rankConference(nfcBaseList, "NFC", nfcOdds), nfcMoveCounts, nfcForm),
       allStats: { ...afcStats, ...nfcStats }
     };
-  }, [afcData, nfcData, afcSeason, nfcSeason, schedule, latestCompletedWeek, afcTransactions, nfcTransactions, hasStandingsData, afcManagers, nfcManagers]);
+  }, [afcData, nfcData, afcSeason, nfcSeason, schedule, latestCompletedWeek, afcTransactions, nfcTransactions, hasStandingsData, afcManagers, nfcManagers, playoffFormatKey]);
 
   // Playoffs page: exact best/worst seed and the results that decide it, per conference.
   const playoffScenarios = useMemo(() => {
@@ -1949,23 +2014,23 @@ export default function App() {
       AFC: computePlayoffScenarios(afcStandings, afcSeason.scheduleByWeek, schedule, latestCompletedWeek, SEASON_WEEKS),
       NFC: computePlayoffScenarios(nfcStandings, nfcSeason.scheduleByWeek, schedule, latestCompletedWeek, SEASON_WEEKS)
     };
-  }, [hasStandingsData, latestCompletedWeek, afcStandings, nfcStandings, afcSeason, nfcSeason, schedule]);
+  }, [hasStandingsData, latestCompletedWeek, afcStandings, nfcStandings, afcSeason, nfcSeason, schedule, playoffFormatKey]);
 
   // Scoreboard: what's on the line this week (tags per team) and the wild card pool (teams that can
   // finish outside the top 5), only for the final unplayed regular-season week.
   const scoreboardStakes = useMemo(() => {
     const nextWeek = latestCompletedWeek + 1;
     if (!playoffScenarios.AFC || !playoffScenarios.NFC || nextWeek > SEASON_WEEKS) return null;
-    const pool = (scen, rows) => rows
-      .filter(r => scen[r.manager] && scen[r.manager].worstRank > 5)
-      .map(r => ({ manager: r.manager, pf: r.pf, rank: r.rank, sure: scen[r.manager].bestRank > 5 }));
+    const pool = (scen, rows) => (!hasWildcard() ? [] : rows
+      .filter(r => scen[r.manager] && scen[r.manager].worstRank > lpSpots())
+      .map(r => ({ manager: r.manager, pf: r.pf, rank: r.rank, sure: scen[r.manager].bestRank > lpSpots() })));
     return {
       week: nextWeek,
       tags: { ...computeStakes(playoffScenarios.AFC), ...computeStakes(playoffScenarios.NFC) },
       grids: Object.fromEntries([...Object.entries(playoffScenarios.AFC), ...Object.entries(playoffScenarios.NFC)].map(([m, x]) => [m, x.grid])),
       pools: { AFC: pool(playoffScenarios.AFC, afcStandings), NFC: pool(playoffScenarios.NFC, nfcStandings) }
     };
-  }, [playoffScenarios, latestCompletedWeek, afcStandings, nfcStandings]);
+  }, [playoffScenarios, latestCompletedWeek, afcStandings, nfcStandings, playoffFormatKey]);
 
   // Playoffs page "Who to Root For": one seeded simulation, only run while that tab is open.
   const rootingGuide = useMemo(() => {
@@ -1974,7 +2039,7 @@ export default function App() {
       afcManagers, nfcManagers, afcStandings, nfcStandings, allStats, allStats,
       afcSeason.scheduleByWeek, nfcSeason.scheduleByWeek, schedule, latestCompletedWeek, SEASON_WEEKS
     );
-  }, [activeTab, hasStandingsData, latestCompletedWeek, afcManagers, nfcManagers, afcStandings, nfcStandings, allStats, afcSeason, nfcSeason, schedule]);
+  }, [activeTab, hasStandingsData, latestCompletedWeek, afcManagers, nfcManagers, afcStandings, nfcStandings, allStats, afcSeason, nfcSeason, schedule, playoffFormatKey]);
 
   // Record and conference rank per team, for the My Week scoreboards.
   const standingByManager = useMemo(
@@ -2358,6 +2423,9 @@ export default function App() {
               >
                 <Search className="w-5 h-5" />
               </button>
+              <LeagueSwitcher afcLeagueId={afcLeagueId} nfcLeagueId={nfcLeagueId} defaultLeagueIds={[AFC_LEAGUE_ID, NFC_LEAGUE_ID]} season={SEASON_YEAR}
+                onApply={applyLeagueIds} onReset={resetLeagueIds}
+                leagueName={customLeague ? [afcData.name, singleLeague ? null : nfcData.name].filter(Boolean).join(' + ') : null} />
               <div className="hidden sm:block"><ModeToggle /></div>
               {settingsMenu}
             </div>
@@ -2377,6 +2445,23 @@ export default function App() {
       {activeTab !== "home" && (weekAdvancedEarly || ([2, 3].includes(new Date().getDay()) && rawNflState.seasonType === 'regular')) && latestCompletedWeek >= 1 && (
         <div className="max-w-7xl mx-auto mb-6 rounded-xl border border-[var(--live)]/40 bg-[var(--live)]/10 px-4 py-2.5 text-xs text-[var(--text2)]">
           <b className="text-[var(--text)]">Week {latestCompletedWeek} is final.</b> Standings and odds are updated, but scores can shift slightly until the NFL stat corrections post (usually by Wednesday).
+        </div>
+      )}
+
+      {customLeague && (
+        <div className="max-w-7xl mx-auto mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--accent)]/40 bg-[var(--accent)]/10 px-4 py-2.5 text-xs text-[var(--text2)]">
+          <span>
+            <b className="text-[var(--text)]">Viewing your own Sleeper league{singleLeague ? '' : 's'}: {[afcData.name, singleLeague ? null : nfcData.name].filter(Boolean).join(' + ')}.</b>{' '}
+            Top {customPlayoffTeams} make the playoffs by record{customWildcard ? <>, with the last spot a <Abbr term="PF" /> wild card</> : null}; {SEASON_WEEKS}-week regular season{singleLeague ? '' : ', LENZONE cross-conference scoring'}.
+          </span>
+          <label className="inline-flex cursor-pointer items-center gap-1.5 font-semibold text-[var(--text)]">
+            <input type="checkbox" checked={customWildcard} onChange={toggleCustomWildcard} className="h-4 w-4 accent-[var(--accent)]" />
+            Last playoff spot is a <Abbr term="PF" /> wild card
+          </label>
+          <button type="button" onClick={resetLeagueIds}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-xs font-bold text-[var(--text)] hover:border-[var(--accent)]">
+            Reset to LENZONE
+          </button>
         </div>
       )}
 
@@ -2477,7 +2562,13 @@ export default function App() {
         )}
 
         {/* TAB: STANDINGS -- one toolbar row, then the table(s). */}
-        {isLeaguePage && <JumpBar prefix="league-" label="League sections" items={LEAGUE_PAGES} />}
+        {isLeaguePage && (
+          <JumpBar prefix="league-" label="League sections" items={LEAGUE_PAGES} subItems={{
+            matchups: { prefix: 'sb-', items: isPlayoffWeek ? [['games', 'Games'], ['grid', 'Season grid']] : [['games', 'Games'], ['scores', 'Scores chart'], ['highlights', 'Week highlights'], ['grid', 'Season grid']] },
+            stats: { prefix: 'st-', items: STATS_SECTIONS, onJump: (id) => window.dispatchEvent(new CustomEvent('st-open', { detail: id })) },
+            players: { prefix: 'lg-', items: LEAGUE_SECTIONS },
+          }} />
+        )}
         {isLeaguePage && (
           <div id="league-standings" className={`space-y-4 mt-3 ${SECTION_SCROLL}`}>
             <h2 className="font-display text-2xl font-extrabold text-[var(--text)]">Standings</h2>
@@ -2555,8 +2646,10 @@ export default function App() {
                   currentWeek={nflState.week || 1} latestCompletedWeek={latestCompletedWeek}
                 >
                   <div className="space-y-6">
-                    <p className="-mt-3 text-xs text-[var(--muted)]">Seeds 1–5 go to the most <Abbr term="LP" />; seed 6 is the wild card, the most <Abbr term="PF" /> outside the top 5. Notes under a team show its gap to those spots. Tap a team’s “see path” line to see which results get it in, and at what seed. Click any column to sort.</p>
-                    <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
+                    <p className="-mt-3 text-xs text-[var(--muted)]">{hasWildcard() ? <>Seeds 1–{lpSpots()} go to the most <Abbr term="LP" />; seed {lpSpots() + 1} is the wild card, the most <Abbr term="PF" /> outside the top {lpSpots()}.</> : <>The top {lpSpots()} by record make the playoffs{byeSpots() ? <>; seeds 1–{byeSpots()} get a bye</> : null}. <Abbr term="PF" /> breaks ties.</>} Notes under a team show its gap to those spots. Tap a team’s “see path” line to see which results get it in, and at what seed. Click any column to sort.</p>
+                    {/* One conference per row: side by side, the team column (name, notes, path) was squeezed
+                        into a sliver with wide empty stat columns next to it. */}
+                    <div className="grid grid-cols-1 gap-6">
                       <PlayoffRace rows={nfcStandings} conf="NFC" latestCompletedWeek={latestCompletedWeek} scenarios={playoffScenarios.NFC} />
                       <PlayoffRace rows={afcStandings} conf="AFC" latestCompletedWeek={latestCompletedWeek} scenarios={playoffScenarios.AFC} />
                     </div>
@@ -2599,8 +2692,7 @@ export default function App() {
         {isLeaguePage && (
           <div id="league-matchups" className={`space-y-6 max-w-7xl mx-auto w-full mt-12 ${SECTION_SCROLL}`} {...weekSwipe}>
             <h2 className="font-display text-2xl font-extrabold text-[var(--text)]">Scoreboard</h2>
-            <JumpBar sticky={false} prefix="sb-" label="Jump to a Scoreboard section" items={isPlayoffWeek ? [['games', 'Games'], ['grid', 'Season grid']] : [['games', 'Games'], ['scores', 'Scores chart'], ['highlights', 'Week highlights'], ['grid', 'Season grid']]} />
-            <div id="sb-games" className="space-y-3 scroll-mt-[calc(var(--sticky-top,0px)+3rem)]">
+            <div id="sb-games" className={`space-y-3 ${SUB_SCROLL}`}>
             <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
               <WeekStepper week={selectedWeek} weeks={SEASON_WEEKS} onChange={chooseWeek} current={currentSleeperWeek} ariaLabel="Week" playoffWeeks={PLAYOFF_WEEKS} />
               {!isPlayoffWeek && isSelectedWeekFinal && weekRecord.counted > 0 && (
@@ -2632,7 +2724,7 @@ export default function App() {
               <p className="text-xs text-[var(--muted)] italic">The scores chart and week highlights cover the 14-game regular season, so they are hidden for playoff weeks. The season grid below is the regular-season schedule.</p>
             ) : (
             <>
-            <div id="sb-scores" className="scroll-mt-[calc(var(--sticky-top,0px)+3rem)]">
+            <div id="sb-scores" className={SUB_SCROLL}>
             <WeeklyScoresBarChart
               afcManagers={afcManagers} nfcManagers={nfcManagers} afcSeason={afcSeason} nfcSeason={nfcSeason}
               afcData={afcData} nfcData={nfcData} playersDB={playersDB}
@@ -2641,7 +2733,7 @@ export default function App() {
             />
             </div>
 
-            <div id="sb-highlights" className="scroll-mt-[calc(var(--sticky-top,0px)+3rem)]">
+            <div id="sb-highlights" className={SUB_SCROLL}>
             <Suspense fallback={<SkeletonRows rows={3} />}>
               <WeekHighlights week={selectedWeek} isWeekFinal={isSelectedWeekFinal} rows={funWeekRows} logoMap={teamLogoMap} pregameScores={pregameScoreByManager} />
             </Suspense>
@@ -2649,7 +2741,7 @@ export default function App() {
             </>
             )}
 
-            <div id="sb-grid" className="space-y-6 scroll-mt-[calc(var(--sticky-top,0px)+3rem)]">
+            <div id="sb-grid" className={`space-y-6 ${SUB_SCROLL}`}>
             {["AFC", "NFC"].map(conf => (
               <SeasonGridTab
                 key={conf}
@@ -2678,7 +2770,7 @@ export default function App() {
               standingsHistory={standingsHistory} weeklyPfPaHistory={weeklyPfPaHistory}
               afcManagers={afcManagers} nfcManagers={nfcManagers}
               hexColorMap={teamHexColorMap} latestCompletedWeek={latestCompletedWeek}
-              logoMap={teamLogoMap}
+              logoMap={teamLogoMap} showJumpBar={false}
             />
           </div>
         )}
@@ -2689,9 +2781,6 @@ export default function App() {
             <h2 className="font-display text-2xl font-extrabold text-[var(--text)]">Rosters &amp; Moves</h2>
               {/* One scrolling page (like Scoreboard, Stats and Playoffs): every section stacked, with a
                   sticky jump bar that follows the scroll. */}
-              <div className="space-y-2">
-                <JumpBar sticky={false} prefix="lg-" label="Jump to a Rosters & Moves section" items={LEAGUE_SECTIONS} />
-              </div>
               <div className="space-y-8">
 
                 <section id="lg-activity" className={SECTION_SCROLL}>

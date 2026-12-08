@@ -62,8 +62,10 @@ export async function fetchSleeperLeague(leagueId) {
     // Full scoring ruleset, so projections can be computed with this league's exact point values
     const scoringSettings = leagueRes.scoring_settings || {};
     const tradeDeadlineWeek = leagueRes.settings?.trade_deadline ?? null;
+    // How many teams make this league's playoffs (Sleeper setting); used when viewing someone else's league.
+    const playoffTeams = Number(leagueRes.settings?.playoff_teams) || null;
 
-    return { name: leagueRes.name || "Conference", rosters: parsedRosters, rosterIdMap, ownerIdMap, startingSlots, receptionPoints, scoringSettings, logoMap, irSlotCount, tradeDeadlineWeek };
+    return { name: leagueRes.name || "Conference", rosters: parsedRosters, rosterIdMap, ownerIdMap, startingSlots, receptionPoints, scoringSettings, logoMap, irSlotCount, tradeDeadlineWeek, playoffTeams };
   } catch (err) {
     console.error("Failed to fetch Sleeper league:", err);
     return null;

@@ -1,4 +1,7 @@
 // Exact playoff scenarios for one conference, no simulation.
+// (LENZONE numbers below; the counts come from playoffFormat.js, and without a wild card every
+// playoff seed is an LP seed and there is no PF race.)
+import { lpSpots, hasWildcard, byeSpots } from './playoffFormat';
 //
 // Seeds 1-5 go to the most League Points (LP); seed 6 is a Points For (PF) wild card, and PF has no
 // ceiling, so LP alone can never settle it. Ranks here are LP ranks only:
@@ -163,12 +166,12 @@ export function computePlayoffScenarios(standings, scheduleByWeek, crossSchedule
     const fixedIntra = new Map([[g, wi ? team : (g.a === team ? g.b : g.a)]]);
     const fixedCross = new Map(crossGame ? [[team, wc]] : []);
     const pool = [];
-    names.forEach(u => {
+    if (hasWildcard()) names.forEach(u => {
       if (u === team) return;
       const worst = extremeRank(u, fixedIntra, fixedCross, 'worst');
-      if (worst == null || worst <= 5) return;
+      if (worst == null || worst <= lpSpots()) return;
       const bestR = extremeRank(u, fixedIntra, fixedCross, 'best');
-      pool.push({ manager: u, pf: standings[idx[u]].pf, lp: base[idx[u]], always: bestR > 5 });
+      pool.push({ manager: u, pf: standings[idx[u]].pf, lp: base[idx[u]], always: bestR > lpSpots() });
     });
     return { myLp, above, below, threats, pool };
   }
@@ -229,17 +232,19 @@ export function computeStakes(scenarios) {
     const g = s.grid;
     const wins = c => c.winIntra + c.winCross;
     const easiest = list => [...list].sort((a, b) => wins(a) - wins(b))[0];
-    const needWords = c => (c.winIntra && c.winCross ? 'Win both' : c.winIntra ? 'Win in-conf' : c.winCross ? 'Win cross' : 'Any result');
-    if (s.worstRank <= 5) {
-      const byeAlive = g.filter(c => c.minRank <= 2);
-      if (byeAlive.length && g.some(c => c.minRank > 2 || c.maxRank > 2) && !g.every(c => c.maxRank <= 2)) {
-        const lock = g.filter(c => c.maxRank <= 2);
+    const L = lpSpots();
+    const B = byeSpots();
+    const needWords = c => (c.winIntra && c.winCross ? 'Win both' : c.winIntra ? (s.crossOpponent ? 'Win in-conf' : 'Win') : c.winCross ? 'Win cross' : 'Any result');
+    if (s.worstRank <= L) {
+      const byeAlive = g.filter(c => c.minRank <= B);
+      if (byeAlive.length && g.some(c => c.minRank > B || c.maxRank > B) && !g.every(c => c.maxRank <= B)) {
+        const lock = g.filter(c => c.maxRank <= B);
         out[m] = { kind: 'bye', label: lock.length ? `${needWords(easiest(lock))} & bye` : 'Bye on the line', rank: 3 };
       }
       return;
     }
-    const safe = g.filter(c => c.maxRank <= 5);
-    const alive = g.filter(c => c.minRank <= 5);
+    const safe = g.filter(c => c.maxRank <= L);
+    const alive = g.filter(c => c.minRank <= L);
     if (safe.length) out[m] = { kind: 'winIn', label: `${needWords(easiest(safe))} & in`, rank: 1 };
     else if (alive.length && alive.length < g.length) out[m] = { kind: 'mustWin', label: `Must ${needWords(easiest(alive)).toLowerCase()}, needs help`, rank: 2 };
     else if (alive.length) out[m] = { kind: 'mustWin', label: 'Needs help', rank: 2 };
@@ -248,34 +253,37 @@ export function computeStakes(scenarios) {
 }
 
 const ordinal = n => `#${n}`;
-const seedLabel = rank => (rank <= 5 ? ordinal(rank) : null);
+const seedLabel = rank => (rank <= lpSpots() ? ordinal(rank) : null);
+// What being outside the LP seeds means: the PF wild card race (LENZONE), or simply out.
+const outsideText = () => (hasWildcard() ? `Top ${lpSpots()} is out of reach: wild card on PF only` : 'Eliminated from the playoffs');
 
 // "#2" / "#2-#4" / "#4 or out" style range for a result.
 export function describeRange(minRank, maxRank) {
   const lo = seedLabel(minRank);
   const hi = seedLabel(maxRank);
-  if (!lo) return 'Out of the top 5 (wild card on PF only)';
+  if (!lo) return hasWildcard() ? `Out of the top ${lpSpots()} (wild card on PF only)` : 'Out of the playoffs';
   if (minRank === maxRank) return `Seed ${lo}`;
-  if (!hi) return `Seed ${lo} at best, out of the top 5 at worst`;
+  if (!hi) return hasWildcard() ? `Seed ${lo} at best, out of the top ${lpSpots()} at worst` : `Seed ${lo} at best, out at worst`;
   return `Seed ${lo} to ${hi}`;
 }
 
 // One plain-English line for the row, plus a tone for color.
 export function summarizeScenario(s) {
   if (!s) return null;
-  if (s.worstRank <= 2) return { text: `Bye clinched: seed ${ordinal(s.bestRank)}${s.bestRank !== s.worstRank ? ` or ${ordinal(s.worstRank)}` : ''}`, tone: 'pos' };
-  if (s.worstRank <= 5) return { text: `In: seed ${ordinal(s.bestRank)} to ${ordinal(s.worstRank)}`, tone: 'pos' };
+  const L = lpSpots();
+  if (s.worstRank <= byeSpots()) return { text: `Bye clinched: seed ${ordinal(s.bestRank)}${s.bestRank !== s.worstRank ? ` or ${ordinal(s.worstRank)}` : ''}`, tone: 'pos' };
+  if (s.worstRank <= L) return { text: `In: seed ${ordinal(s.bestRank)} to ${ordinal(s.worstRank)}`, tone: 'pos' };
   if (s.grid) {
-    const safe = s.grid.filter(c => c.maxRank <= 5);
+    const safe = s.grid.filter(c => c.maxRank <= L);
     if (safe.length) {
       // Prefer the easiest ask: fewest wins required.
       const need = safe.sort((a, b) => (a.winIntra + a.winCross) - (b.winIntra + b.winCross))[0];
-      const wins = need.winIntra && need.winCross ? 'Win both games' : need.winIntra ? 'Win your conference game' : 'Win your cross-conference game';
+      const wins = need.winIntra && need.winCross ? 'Win both games' : need.winIntra ? (s.crossOpponent ? 'Win your conference game' : 'Win your game') : 'Win your cross-conference game';
       return { text: `${wins} and you're in`, tone: 'pos' };
     }
-    if (s.bestRank <= 5) return { text: 'Needs help: can get in, but not by winning alone', tone: 'live' };
-    return { text: 'Top 5 is out of reach: wild card on PF only', tone: 'muted' };
+    if (s.bestRank <= L) return { text: 'Needs help: can get in, but not by winning alone', tone: 'live' };
+    return { text: outsideText(), tone: 'muted' };
   }
-  if (s.bestRank <= 5) return { text: `Can still finish as high as seed ${ordinal(s.bestRank)}`, tone: 'live' };
-  return { text: 'Top 5 is out of reach: wild card on PF only', tone: 'muted' };
+  if (s.bestRank <= L) return { text: `Can still finish as high as seed ${ordinal(s.bestRank)}`, tone: 'live' };
+  return { text: outsideText(), tone: 'muted' };
 }

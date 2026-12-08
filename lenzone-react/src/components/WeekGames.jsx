@@ -4,6 +4,7 @@ import { useNameDisplay } from '../context/NameDisplayContext';
 import { CONF_STYLES } from '../lib/theme';
 import Abbr from './Abbr';
 import TeamMiniLogo from './TeamMiniLogo';
+import { lpSpots, hasWildcard } from '../lib/playoffFormat';
 
 // The week at a glance, one row per team: its one score, and how that score did in both of its
 // games (in-conference first, then cross-conference), so nobody has to switch views or tap to see
@@ -113,11 +114,11 @@ const rangeOf = (grid, winIntra) => {
 };
 const rangeText = r => {
   if (!r) return null;
-  if (r.lo > 5) return 'out';
-  if (r.hi > 5) return `#${r.lo} to out`;
+  if (r.lo > lpSpots()) return 'out';
+  if (r.hi > lpSpots()) return `#${r.lo} to out`;
   return r.lo === r.hi ? `#${r.lo}` : `#${r.lo}–#${r.hi}`;
 };
-const rangeTone = r => (!r ? '' : r.hi <= 5 ? 'text-[var(--pos)]' : r.lo <= 5 ? 'text-[var(--live)]' : 'text-[var(--muted)]');
+const rangeTone = r => (!r ? '' : r.hi <= lpSpots() ? 'text-[var(--pos)]' : r.lo <= lpSpots() ? 'text-[var(--live)]' : 'text-[var(--muted)]');
 
 function StakesPanel({ stakes, week, seasonOf, openPreview, projected, isFinal, crossPairs }) {
   const { displayName } = useNameDisplay();
@@ -244,12 +245,13 @@ function StakesPanel({ stakes, week, seasonOf, openPreview, projected, isFinal, 
           listed: teams already out of it for sure, and top-5 teams that could still drop into the race
           (with their seed today). Sorted by projected season PF (final PF once the week is done); the
           gap is to the best team that's in the race for sure. */}
+      {hasWildcard() && (
       <div className="border-t border-[var(--border)] px-3 py-2">
         <div className="mb-1.5">
-          <b className="font-display text-sm font-extrabold text-[var(--text)]">Wild card race (seed 6)</b>
+          <b className="font-display text-sm font-extrabold text-[var(--text)]">Wild card race (seed {lpSpots() + 1})</b>
           <p className="text-[11px] leading-snug text-[var(--muted)]">
-            Seed 6 goes to the team with the most season <Abbr term="PF" /> among everyone who finishes outside the top 5 on <Abbr term="LP" />.
-            Teams marked <i>in the top 5 now</i> only join the race if they drop out of it.
+            Seed {lpSpots() + 1} goes to the team with the most season <Abbr term="PF" /> among everyone who finishes outside the top {lpSpots()} on <Abbr term="LP" />.
+            Teams marked <i>in the top {lpSpots()} now</i> only join the race if they drop out of it.
           </p>
         </div>
         <div className="grid gap-x-6 gap-y-3 lg:grid-cols-2">
@@ -284,8 +286,8 @@ function StakesPanel({ stakes, week, seasonOf, openPreview, projected, isFinal, 
                             <span className={`block truncate ${isHolder ? 'font-bold text-[var(--text)]' : 'text-[var(--text2)]'}`}>{displayName(p.manager, conf)}</span>
                             <span className="block text-[10px] leading-tight text-[var(--muted)]">
                               {p.sure
-                                ? (isHolder ? (isFinal ? 'won the wild card' : 'holds it now') : 'outside the top 5')
-                                : <>in the top 5 now (#{p.rank}){gap > 0 ? ', would lead if they drop' : ''}</>}
+                                ? (isHolder ? (isFinal ? 'won the wild card' : 'holds it now') : `outside the top ${lpSpots()}`)
+                                : <>in the top {lpSpots()} now (#{p.rank}){gap > 0 ? ', would lead if they drop' : ''}</>}
                             </span>
                           </span>
                         </span>
@@ -303,8 +305,11 @@ function StakesPanel({ stakes, week, seasonOf, openPreview, projected, isFinal, 
           })}
         </div>
       </div>
+      )}
       <p className="border-t border-[var(--border)] px-3 py-1.5 text-[11px] text-[var(--muted)]">
-        In the results above, &ldquo;out&rdquo; means outside the top 5 on <Abbr term="LP" />; those teams are in the wild card race.
+        {hasWildcard()
+          ? <>In the results above, &ldquo;out&rdquo; means outside the top {lpSpots()} on <Abbr term="LP" />; those teams are in the wild card race.</>
+          : <>In the results above, &ldquo;out&rdquo; means outside the top {lpSpots()}: no playoffs.</>}
       </p>
     </div>
   );

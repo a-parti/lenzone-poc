@@ -1,4 +1,5 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { lpSpots, hasWildcard } from '../lib/playoffFormat';
 import { buildSeasonReport, buildCompare, COMPARE_LEAGUE, COMPARE_CONF, COMPARE_TWIN } from '../lib/mySeason';
 import { STANDINGS_PTS } from '../lib/terms';
 import { CONF_STYLES, positionStyle } from '../lib/theme';
@@ -385,24 +386,25 @@ function RankChart({ title, hint, ranks, teams, zones, onPick, action, cmpRanks,
   const x = (i) => PAD.l + ((W - PAD.l - PAD.r) * (ranks.length === 1 ? 0.5 : i / (ranks.length - 1)));
   const y = (r) => PAD.t + (H - PAD.t - PAD.b) * ((r - 1) / (teams - 1));
   const pts = ranks.map((r, i) => `${x(i)},${y(r)}`).join(' ');
-  const gridRanks = zones ? [1, 5, 6, teams] :[1, Math.round(teams / 4), Math.round(teams / 2), Math.round((teams * 3) / 4), teams];
+  const L = lpSpots();
+  const gridRanks = zones ? [...new Set([1, L, L + 1, teams])] :[1, Math.round(teams / 4), Math.round(teams / 2), Math.round((teams * 3) / 4), teams];
   const hovered = hover != null ? { week: hover + 1, rank: ranks[hover] } : null;
   return (
     <ChartCard
       title={title} hint={hint} action={action}
       legend={zones || cmpRanks ? (
         <>
-          {zones && <Swatch color="var(--pos)" label="Playoff spots (top 5)" />}
-          {zones && <Swatch color="var(--muted)" label="6th spot (wild card)" dashed />}
+          {zones && <Swatch color="var(--pos)" label={`Playoff spots (top ${L})`} />}
+          {zones && hasWildcard() && <Swatch color="var(--muted)" label={`Seed ${L + 1} (wild card)`} dashed />}
           {cmpRanks && <Swatch color={CMP} label={cmpName} tick />}
         </>
       ) : null}
     >
       <svg ref={svgRef} viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label={title} style={{ fontFamily: DATA_FONT }} onMouseLeave={() => setHover(null)}>
-        {zones && <rect x={PAD.l} y={y(1) - 6} width={W - PAD.l - PAD.r} height={y(5) - y(1) + 12} fill="var(--pos)" fillOpacity="0.08" />}
+        {zones && <rect x={PAD.l} y={y(1) - 6} width={W - PAD.l - PAD.r} height={y(L) - y(1) + 12} fill="var(--pos)" fillOpacity="0.08" />}
         {gridRanks.map(r => (
           <g key={r}>
-            <line x1={PAD.l} x2={W - PAD.r} y1={y(r)} y2={y(r)} stroke="var(--border)" strokeOpacity="0.45" strokeDasharray={zones && r === 6 ? '4 3' : undefined} />
+            <line x1={PAD.l} x2={W - PAD.r} y1={y(r)} y2={y(r)} stroke="var(--border)" strokeOpacity="0.45" strokeDasharray={zones && hasWildcard() && r === L + 1 ? '4 3' : undefined} />
             <text x={PAD.l - 6} y={y(r)} textAnchor="end" dominantBaseline="middle" fontSize={CHART_FS} fill="var(--muted)">{r}</text>
           </g>
         ))}

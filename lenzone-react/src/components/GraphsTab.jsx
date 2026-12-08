@@ -47,13 +47,20 @@ export function WeekHighlights({ week, isWeekFinal, rows, logoMap, pregameScores
 export default function GraphsTab({
   afcStandings, nfcStandings, scope, onScopeChange, confPick, onConfPick,
   luck, heat, completedWeeks, fleece, sitStart, boomBust, seasonBoom, waiver, draft, playersLoading,
-  standingsHistory, weeklyPfPaHistory, afcManagers, nfcManagers, hexColorMap, latestCompletedWeek, logoMap
+  standingsHistory, weeklyPfPaHistory, afcManagers, nfcManagers, hexColorMap, latestCompletedWeek, logoMap,
+  showJumpBar = true
 }) {
   // One scrolling page: every group is a section with a sticky jump bar above. Sections start
   // collapsed (Luck & Form open) and only render their charts once opened.
   const initial = groupFromHash();
   const [open, setOpen] = useState(() => new Set(GROUPS.map(g => g.key)));
   const openGroup = (key) => setOpen(s => (s.has(key) ? s : new Set(s).add(key)));
+  // The League page's sticky sub-row asks for a group to be opened before scrolling to it.
+  useEffect(() => {
+    const onOpen = (e) => openGroup(e.detail);
+    window.addEventListener('st-open', onOpen);
+    return () => window.removeEventListener('st-open', onOpen);
+  }, []);
   const toggle = (key) => setOpen(s => { const n = new Set(s); if (n.has(key)) n.delete(key); else n.add(key); return n; });
   const loading = playersLoading ? <SkeletonRows rows={5} /> : null;
   // Old "Weekly" links now live on the Scoreboard; old ?view= links open and scroll to their section.
@@ -85,9 +92,9 @@ export default function GraphsTab({
 
   return (
     <div className="mx-auto w-full max-w-7xl space-y-4 sm:space-y-6">
-      <JumpBar prefix="st-" label="Jump to a stats section" items={GROUPS.map(g => [g.key, g.label])} onJump={openGroup} sticky={false} />
+      {showJumpBar && <JumpBar prefix="st-" label="Jump to a stats section" items={GROUPS.map(g => [g.key, g.label])} onJump={openGroup} sticky={false} />}
       {GROUPS.map(g => (
-        <section key={g.key} id={`st-${g.key}`} className="scroll-mt-[calc(var(--sticky-top,0px)+3rem)]">
+        <section key={g.key} id={`st-${g.key}`} className="scroll-mt-[calc(var(--sticky-top,0px)+6.5rem)]">
           <button type="button" aria-expanded={open.has(g.key)} onClick={() => toggle(g.key)}
             className="mb-2 flex min-h-10 w-full items-center justify-between gap-3 text-left">
             <h2 className="font-display text-lg font-bold text-[var(--text)]">{g.label}</h2>

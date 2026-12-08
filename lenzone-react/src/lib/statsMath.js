@@ -1,3 +1,4 @@
+import { lpSpots, hasWildcard, byeSpots } from './playoffFormat';
 // All numbers here are computed from real Sleeper scores. Where real data doesn't exist yet
 // (a team with zero games logged), we fall back to a league-average prior for simulation
 // purposes only -- never displayed as if it were a verified fact.
@@ -98,14 +99,19 @@ const SHRINKAGE_PHANTOM_GAMES = 12;
 const UNSETTLED_ODDS_FLOOR = 0.1;
 const UNSETTLED_ODDS_CEILING = 99.9;
 
-function settlePlayoffOdds(rawOdds, managers, state, maxGainByManager, gamesRemain, lockedSpots = 5) {
+// Without a wild card a team CAN be eliminated: when at least `lockedSpots` rivals already have more LP
+// than it could possibly reach.
+function settlePlayoffOdds(rawOdds, managers, state, maxGainByManager, gamesRemain, lockedSpots = lpSpots(), canEliminate = !hasWildcard()) {
   if (!gamesRemain) return rawOdds;
   const settled = {};
   managers.forEach(m => {
     const threats = managers.filter(o => o !== m && state[o].pts + (maxGainByManager[o] || 0) >= state[m].pts).length;
+    const surelyAhead = managers.filter(o => o !== m && state[o].pts > state[m].pts + (maxGainByManager[m] || 0)).length;
     settled[m] = threats < lockedSpots
       ? 100
-      : Math.min(UNSETTLED_ODDS_CEILING, Math.max(UNSETTLED_ODDS_FLOOR, rawOdds[m]));
+      : canEliminate && surelyAhead >= lockedSpots
+        ? 0
+        : Math.min(UNSETTLED_ODDS_CEILING, Math.max(UNSETTLED_ODDS_FLOOR, rawOdds[m]));
   });
   return settled;
 }
@@ -142,12 +148,12 @@ function playoffTeams(managers, state) {
   const sorted = managers
     .map(m => ({ manager: m, pts: state[m].pts, pf: state[m].pf }))
     .sort((a, b) => b.pts - a.pts || b.pf - a.pf);
-  const locked = sorted.slice(0, 5);
-  const remaining = sorted.slice(5);
-  const wildcard = [...remaining].sort((a, b) => b.pf - a.pf)[0];
+  const locked = sorted.slice(0, lpSpots());
+  const remaining = sorted.slice(lpSpots());
+  const wildcard = hasWildcard() ? [...remaining].sort((a, b) => b.pf - a.pf)[0] : null;
   return {
     playoff: [...locked, ...(wildcard ? [wildcard] : [])].map(t => t.manager),
-    bye: sorted.slice(0, 2).map(t => t.manager)
+    bye: sorted.slice(0, byeSpots()).map(t => t.manager)
   };
 }
 
@@ -241,8 +247,8 @@ export function simulateCombinedPlayoffOdds(
   return {
     afcOdds: settlePlayoffOdds(pct(afcManagers, afcCounts), afcManagers, current, maxGain, gamesRemain),
     nfcOdds: settlePlayoffOdds(pct(nfcManagers, nfcCounts), nfcManagers, current, maxGain, gamesRemain),
-    afcByeOdds: settlePlayoffOdds(pct(afcManagers, afcByeCounts), afcManagers, current, maxGain, gamesRemain, 2),
-    nfcByeOdds: settlePlayoffOdds(pct(nfcManagers, nfcByeCounts), nfcManagers, current, maxGain, gamesRemain, 2)
+    afcByeOdds: settlePlayoffOdds(pct(afcManagers, afcByeCounts), afcManagers, current, maxGain, gamesRemain, byeSpots(), true),
+    nfcByeOdds: settlePlayoffOdds(pct(nfcManagers, nfcByeCounts), nfcManagers, current, maxGain, gamesRemain, byeSpots(), true)
   };
 }
 
@@ -591,7 +597,8 @@ export function buildConferenceList(managers, confData, crossRecordByManager, po
     // so each week's opponent score counts 2/3 from the in-conference opponent and 1/3 from the
     // cross-conference one. Summed over the weeks, it sits on the same footing as PF (one score a week).
     const crossPa = crossPointsAgainstByManager ? (crossPointsAgainstByManager[mgr] || 0) : null;
-    const paWeighted = crossPa != null ? (2 * pa + crossPa) / 3 : pa;
+    // With no cross-conference games (a single league), PA is simply the opponents' total.
+    const paWeighted = crossPa != null && interGames > 0 ? (2 * pa + crossPa) / 3 : pa;
     return {
       manager: mgr,
       inConfRecord: formatRecord(inConf.wins, inConf.losses, inConf.ties),
@@ -614,11 +621,11 @@ export function buildConferenceList(managers, confData, crossRecordByManager, po
 // Locks seeds 1-5 by total Standings Pts, then awards seed 6 to the highest-PF team among the remaining 7
 export function seedConference(list, confLabel, oddsByManager) {
   const sortedByPts = [...list].sort((a, b) => b.totalPts - a.totalPts || b.pf - a.pf);
-  const lockedSeeds = sortedByPts.slice(0, 5);
-  const remaining = sortedByPts.slice(5);
-  const remainingByPF = [...remaining].sort((a, b) => b.pf - a.pf);
-  const wildcard = remainingByPF[0];
-  const eliminated = remainingByPF.slice(1);
+  const lockedSeeds = sortedByPts.slice(0, lpSpots());
+  const remaining = sortedByPts.slice(lpSpots());
+  const remainingByPF = hasWildcard() ? [...remaining].sort((a, b) => b.pf - a.pf) : remaining;
+  const wildcard = hasWildcard() ? remainingByPF[0] : null;
+  const eliminated = hasWildcard() ? remainingByPF.slice(1) : remaining;
 
   const withMeta = (t, seed, status) => ({
     ...t, conf: confLabel, seed, status,
@@ -627,7 +634,7 @@ export function seedConference(list, confLabel, oddsByManager) {
 
   return [
     ...lockedSeeds.map((t, i) => withMeta(t, i + 1, null)),
-    ...(wildcard ? [withMeta(wildcard, 6, "WILDCARD")] : []),
+    ...(wildcard ? [withMeta(wildcard, lpSpots() + 1, "WILDCARD")] : []),
     ...eliminated.map((t, i) => withMeta(t, null, i === eliminated.length - 1 ? "TOILET_BOWL" : null))
   ];
 }
@@ -637,17 +644,17 @@ export function seedConference(list, confLabel, oddsByManager) {
 // six retain their standings order as Toilet Bowl seeds 7-12.
 export function buildPostseasonSeeds(list, confLabel = null) {
   const sorted = [...list].sort((a, b) => b.totalPts - a.totalPts || b.pf - a.pf);
-  const topFive = sorted.slice(0, 5);
-  const remaining = sorted.slice(5);
-  const wildcard = [...remaining].sort((a, b) => b.pf - a.pf || b.totalPts - a.totalPts)[0];
+  const topFive = sorted.slice(0, lpSpots());
+  const remaining = sorted.slice(lpSpots());
+  const wildcard = hasWildcard() ? [...remaining].sort((a, b) => b.pf - a.pf || b.totalPts - a.totalPts)[0] : null;
   const toiletTeams = remaining
     .filter(team => team.manager !== wildcard?.manager)
     .sort((a, b) => b.totalPts - a.totalPts || b.pf - a.pf);
   const withSeed = (team, seed, status) => ({ ...team, conf: confLabel || team.conf, seed, status });
   return [
-    ...topFive.map((team, index) => withSeed(team, index + 1, index < 2 ? 'BYE' : 'PLAYOFF')),
-    ...(wildcard ? [withSeed(wildcard, 6, 'WILDCARD')] : []),
-    ...toiletTeams.map((team, index) => withSeed(team, index + 7, 'TOILET_BOWL'))
+    ...topFive.map((team, index) => withSeed(team, index + 1, index < byeSpots() ? 'BYE' : 'PLAYOFF')),
+    ...(wildcard ? [withSeed(wildcard, lpSpots() + 1, 'WILDCARD')] : []),
+    ...toiletTeams.map((team, index) => withSeed(team, index + topFive.length + (wildcard ? 2 : 1), 'TOILET_BOWL'))
   ];
 }
 
@@ -964,7 +971,7 @@ export function computeWinAndIn(conferenceStandings, scheduleByWeek, crossSchedu
     const opp = pair[0] === t.manager ? pair[1] : pair[0];
     const cross = crossSchedule.find(c => c.week === nextWeek && (c.afcTeam === t.manager || c.nfcTeam === t.manager));
     const crossOpponent = cross ? (cross.afcTeam === t.manager ? cross.nfcTeam : cross.afcTeam) : null;
-    const alreadyIn = threatsAt(t.totalPts, t.manager, null) < 5;
+    const alreadyIn = threatsAt(t.totalPts, t.manager, null) < lpSpots();
     const alreadyBye = threatsAt(t.totalPts, t.manager, null) < 2;
     // Threats if this team wins the given games. Beating the in-conference opponent also takes 2 LP
     // away from that rival; the cross-conference game only adds this team's own +1 LP.
@@ -972,12 +979,13 @@ export function computeWinAndIn(conferenceStandings, scheduleByWeek, crossSchedu
       threatsAt(t.totalPts + (winsIntra ? 2 : 0) + (winsCross && cross ? 1 : 0), t.manager, winsIntra ? opp : null);
     const both = threatsIf(true, true);
     const bye = !alreadyBye && both < 2;
-    const playoff = !alreadyIn && both < 5;
+    const playoff = !alreadyIn && both < lpSpots();
     if (!bye && !playoff) return;
     // Which wins are actually needed for the best clinch on offer (bye, else playoff spot).
-    const limit = bye ? 2 : 5;
+    const limit = bye ? 2 : lpSpots();
     const needs = threatsIf(true, false) < limit ? 'intra' : (cross && threatsIf(false, true) < limit ? 'cross' : 'both');
     results.push({ manager: t.manager, conf: t.conf, playoff, bye, opponent: opp, crossOpponent, needs });
   });
   return results;
 }
+

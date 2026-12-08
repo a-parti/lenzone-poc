@@ -53,8 +53,10 @@ export function computePlayoffScenarios(standings, scheduleByWeek, crossSchedule
     });
     if (free.length > MAX_FREE_GAMES) return null;
     const t = idx[team];
-    const rankAt = mask => {
+    // `flip` = index of a rival whose cross-conference result is flipped (used to see which of them matter).
+    const rankAt = (mask, flip = -1) => {
       const g2 = gain.slice();
+      if (flip >= 0) g2[flip] += best ? 1 : -1;
       free.forEach((g, i) => { g2[idx[(mask >> i) & 1 ? g.a : g.b]] += 2; });
       const tp = base[t] + g2[t];
       let ahead = 0;
@@ -81,7 +83,15 @@ export function computePlayoffScenarios(standings, scheduleByWeek, crossSchedule
         needed.push({ week: g.week, winner: aWins ? g.a : g.b, loser: aWins ? g.b : g.a });
       }
     });
-    return { rank: pickRank, needed };
+    // Rivals whose cross-conference game matters: in the best case, a win by them would drop the team;
+    // in the worst case, a loss by them would lift it. (Best case assumes they all lose, worst that they all win.)
+    const crossMatters = [];
+    cross.forEach(c => {
+      if (c.team === team) return;
+      const r = rankAt(pick, idx[c.team]);
+      if (best ? r > pickRank : r < pickRank) crossMatters.push({ team: c.team, week: c.week, opp: c.opp });
+    });
+    return { rank: pickRank, needed, crossMatters };
   }
 
   const all = () => true;
@@ -95,8 +105,8 @@ export function computePlayoffScenarios(standings, scheduleByWeek, crossSchedule
     if (!bestPlan || !worstPlan) return;
     const entry = {
       weeksLeft: weeks.length,
-      bestRank: bestPlan.rank, bestNeeded: bestPlan.needed,
-      worstRank: worstPlan.rank, worstNeeded: worstPlan.needed,
+      bestRank: bestPlan.rank, bestNeeded: bestPlan.needed, bestCross: bestPlan.crossMatters,
+      worstRank: worstPlan.rank, worstNeeded: worstPlan.needed, worstCross: worstPlan.crossMatters,
       grid: null
     };
     // With one week left, show every result of the team's own two games.
@@ -111,7 +121,10 @@ export function computePlayoffScenarios(standings, scheduleByWeek, crossSchedule
       entry.grid = combos.map(([wi, winCross]) => {
         const lo = evalPlan(team, () => wi, () => winCross, 'best');
         const hi = evalPlan(team, () => wi, () => winCross, 'worst');
-        return lo && hi ? { winIntra: wi, winCross, minRank: lo.rank, maxRank: hi.rank } : null;
+        return lo && hi ? {
+          winIntra: wi, winCross, minRank: lo.rank, maxRank: hi.rank,
+          bestNeeded: lo.needed, bestCross: lo.crossMatters, worstNeeded: hi.needed, worstCross: hi.crossMatters
+        } : null;
       }).filter(Boolean);
       entry.opponent = opponent;
       entry.crossOpponent = crossGame ? crossGame.opp : null;

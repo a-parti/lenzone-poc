@@ -217,6 +217,36 @@ export function computePlayoffScenarios(standings, scheduleByWeek, crossSchedule
   return result;
 }
 
+// What's on the line for each team in the final week, from its own results (scoreboard tags):
+//   winIn   - some result of its own games guarantees a top-5 seed, and another result can leave it out
+//   mustWin - it can still reach the top 5, but only with certain wins (and help)
+//   bye     - already in, but a top-2 seed (the bye) is still being decided by its results
+// Teams whose fate doesn't depend on their own result get nothing. Needs one week left (a grid).
+export function computeStakes(scenarios) {
+  const out = {};
+  Object.entries(scenarios || {}).forEach(([m, s]) => {
+    if (!s.grid) return;
+    const g = s.grid;
+    const wins = c => c.winIntra + c.winCross;
+    const easiest = list => [...list].sort((a, b) => wins(a) - wins(b))[0];
+    const needWords = c => (c.winIntra && c.winCross ? 'Win both' : c.winIntra ? 'Win in-conf' : c.winCross ? 'Win cross' : 'Any result');
+    if (s.worstRank <= 5) {
+      const byeAlive = g.filter(c => c.minRank <= 2);
+      if (byeAlive.length && g.some(c => c.minRank > 2 || c.maxRank > 2) && !g.every(c => c.maxRank <= 2)) {
+        const lock = g.filter(c => c.maxRank <= 2);
+        out[m] = { kind: 'bye', label: lock.length ? `${needWords(easiest(lock))} & bye` : 'Bye on the line', rank: 3 };
+      }
+      return;
+    }
+    const safe = g.filter(c => c.maxRank <= 5);
+    const alive = g.filter(c => c.minRank <= 5);
+    if (safe.length) out[m] = { kind: 'winIn', label: `${needWords(easiest(safe))} & in`, rank: 1 };
+    else if (alive.length && alive.length < g.length) out[m] = { kind: 'mustWin', label: `Must ${needWords(easiest(alive)).toLowerCase()}, needs help`, rank: 2 };
+    else if (alive.length) out[m] = { kind: 'mustWin', label: 'Needs help', rank: 2 };
+  });
+  return out;
+}
+
 const ordinal = n => `#${n}`;
 const seedLabel = rank => (rank <= 5 ? ordinal(rank) : null);
 

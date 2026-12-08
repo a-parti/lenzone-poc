@@ -13,7 +13,7 @@ import {
   buildWeeklyPfPaHistory,
   buildPostseasonSeeds, computeRecentForm, computeOpponentsForWeek, computePrizeBadges, simulateRootingGuide
 } from './lib/statsMath';
-import { computePlayoffScenarios, summarizeScenario } from './lib/playoffScenarios';
+import { computePlayoffScenarios, summarizeScenario, computeStakes } from './lib/playoffScenarios';
 import { HIGH_SCORE_PRIZES } from './lib/highScorePrizes';
 const RosterTab = lazy(() => import('./components/RosterTab'));
 const ActivityTab = lazy(() => import('./components/ActivityTab'));
@@ -1935,6 +1935,21 @@ export default function App() {
     };
   }, [hasStandingsData, latestCompletedWeek, afcStandings, nfcStandings, afcSeason, nfcSeason, schedule]);
 
+  // Scoreboard: what's on the line this week (tags per team) and the wild card pool (teams that can
+  // finish outside the top 5), only for the final unplayed regular-season week.
+  const scoreboardStakes = useMemo(() => {
+    const nextWeek = latestCompletedWeek + 1;
+    if (!playoffScenarios.AFC || !playoffScenarios.NFC || nextWeek > SEASON_WEEKS) return null;
+    const pool = (scen, rows) => rows
+      .filter(r => scen[r.manager] && scen[r.manager].worstRank > 5)
+      .map(r => ({ manager: r.manager, pf: r.pf, sure: scen[r.manager].bestRank > 5 }));
+    return {
+      week: nextWeek,
+      tags: { ...computeStakes(playoffScenarios.AFC), ...computeStakes(playoffScenarios.NFC) },
+      pools: { AFC: pool(playoffScenarios.AFC, afcStandings), NFC: pool(playoffScenarios.NFC, nfcStandings) }
+    };
+  }, [playoffScenarios, latestCompletedWeek, afcStandings, nfcStandings]);
+
   // Playoffs page "Who to Root For": one seeded simulation, only run while that tab is open.
   const rootingGuide = useMemo(() => {
     if (activeTab !== 'playoffs' || !hasStandingsData || latestCompletedWeek >= SEASON_WEEKS) return null;
@@ -2589,6 +2604,7 @@ export default function App() {
               week={selectedWeek} afcSeason={afcSeason} nfcSeason={nfcSeason} crossPairs={weekCrossPairs}
               projected={projectedScoreByManager} isFinal={isSelectedWeekFinal}
               myTeam={resolvedMyTeamManager}
+              stakes={scoreboardStakes && scoreboardStakes.week === selectedWeek ? scoreboardStakes : null}
             />
             )}
             </div>

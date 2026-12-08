@@ -1342,7 +1342,18 @@ export default function App() {
   // own number of playoff teams by record, with the PF wild card off unless they turn it on.
   const [customWildcard, setCustomWildcard] = useState(() => localStorage.getItem('lenzone_custom_wildcard') === 'true');
   const toggleCustomWildcard = () => setCustomWildcard(v => { localStorage.setItem('lenzone_custom_wildcard', String(!v)); return !v; });
-  const customPlayoffTeams = afcData.playoffTeams || 6;
+  // Playoff spots: the league's own Sleeper setting unless the viewer picks another number (saved
+  // per league on this device).
+  const playoffSpotsKey = `lenzone_custom_playoff_teams:${afcLeagueId.trim()}`;
+  const [playoffSpotsPick, setPlayoffSpotsPick] = useState(() => Number(localStorage.getItem(playoffSpotsKey)) || null);
+  useEffect(() => { setPlayoffSpotsPick(Number(localStorage.getItem(playoffSpotsKey)) || null); }, [playoffSpotsKey]);
+  const choosePlayoffSpots = n => {
+    setPlayoffSpotsPick(n);
+    if (n) localStorage.setItem(playoffSpotsKey, String(n)); else localStorage.removeItem(playoffSpotsKey);
+  };
+  const leagueTeamCount = afcData.rosters.length || 12;
+  const sleeperPlayoffTeams = afcData.playoffTeams || 6;
+  const customPlayoffTeams = Math.min(leagueTeamCount, playoffSpotsPick || sleeperPlayoffTeams);
   setPlayoffFormat(customLeague ? formatFor(customPlayoffTeams, customWildcard) : LENZONE_FORMAT);
   const playoffFormatKey = formatKey();
 
@@ -2452,12 +2463,35 @@ export default function App() {
         <div className="max-w-7xl mx-auto mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--accent)]/40 bg-[var(--accent)]/10 px-4 py-2.5 text-xs text-[var(--text2)]">
           <span>
             <b className="text-[var(--text)]">Viewing your own Sleeper league{singleLeague ? '' : 's'}: {[afcData.name, singleLeague ? null : nfcData.name].filter(Boolean).join(' + ')}.</b>{' '}
-            Top {customPlayoffTeams} make the playoffs by record{customWildcard ? <>, with the last spot a <Abbr term="PF" /> wild card</> : null}; {SEASON_WEEKS}-week regular season{singleLeague ? '' : ', LENZONE cross-conference scoring'}.
+            {leagueTeamCount}-team league · {SEASON_WEEKS}-week regular season{singleLeague ? '' : ' · LENZONE cross-conference scoring'}.
+            {afcData.regularSeasonWeeks && afcData.regularSeasonWeeks !== SEASON_WEEKS && <b className="text-[var(--live)]"> This league's regular season is {afcData.regularSeasonWeeks} weeks on Sleeper; this site always uses {SEASON_WEEKS}.</b>}
           </span>
-          <label className="inline-flex cursor-pointer items-center gap-1.5 font-semibold text-[var(--text)]">
-            <input type="checkbox" checked={customWildcard} onChange={toggleCustomWildcard} className="h-4 w-4 accent-[var(--accent)]" />
-            Last playoff spot is a <Abbr term="PF" /> wild card
-          </label>
+          {/* Playoff settings in one group: spots, the optional PF wild card, and a one-tap copy of the
+              league's own Sleeper settings (its playoff team count, no wild card). */}
+          <fieldset className="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)]/70 px-2.5 py-1.5">
+            <legend className="sr-only">Playoff settings</legend>
+            <span className="text-[11px] font-bold uppercase tracking-wide text-[var(--muted)]">Playoffs</span>
+            <label className="inline-flex items-center gap-1 font-semibold text-[var(--text)]">
+              Top
+              <select aria-label="Playoff spots" value={customPlayoffTeams} onChange={(e) => { const n = Number(e.target.value); choosePlayoffSpots(n === sleeperPlayoffTeams ? null : n); }}
+                className="rounded-md border border-[var(--border)] bg-[var(--surface)] px-1 py-0.5 text-xs font-bold text-[var(--text)]">
+                {Array.from({ length: Math.max(1, leagueTeamCount - 1) }, (_, i) => i + 2).map(n => (
+                  <option key={n} value={n}>{n}{n === sleeperPlayoffTeams ? ' (Sleeper)' : ''}</option>
+                ))}
+              </select>
+              make it
+            </label>
+            <label className="inline-flex cursor-pointer items-center gap-1.5 font-semibold text-[var(--text)]">
+              <input type="checkbox" checked={customWildcard} onChange={toggleCustomWildcard} className="h-4 w-4 accent-[var(--accent)]" />
+              Last spot is a <Abbr term="PF" /> wild card
+            </label>
+            {(customPlayoffTeams !== sleeperPlayoffTeams || customWildcard) ? (
+              <button type="button" onClick={() => { choosePlayoffSpots(null); if (customWildcard) toggleCustomWildcard(); }}
+                className="rounded-md border border-[var(--border)] px-2 py-0.5 text-xs font-bold text-[var(--accent)] hover:border-[var(--accent)]">
+                Match Sleeper
+              </button>
+            ) : <span className="text-[11px] text-[var(--muted)]">Matches Sleeper</span>}
+          </fieldset>
           <button type="button" onClick={resetLeagueIds}
             className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-xs font-bold text-[var(--text)] hover:border-[var(--accent)]">
             Reset to LENZONE

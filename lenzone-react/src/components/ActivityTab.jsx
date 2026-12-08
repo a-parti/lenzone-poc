@@ -79,13 +79,24 @@ function MovePlayer({ playerId, sign, playersDB }) {
   );
 }
 
-function PlayerList({ team, showDrops, playersDB }) {
+// One column of players, one per line, so every row lines up: added (+) or dropped (-).
+function PlayerColumn({ ids, sign, playersDB }) {
   return (
-    <span className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
-      {team.adds.map(id => <MovePlayer key={`add-${id}`} playerId={id} sign="+" playersDB={playersDB} />)}
-      {showDrops && team.drops.map(id => <MovePlayer key={`drop-${id}`} playerId={id} sign="-" playersDB={playersDB} />)}
+    <span className="flex min-w-0 flex-col gap-y-0.5">
+      {ids.map(id => <MovePlayer key={`${sign}-${id}`} playerId={id} sign={sign} playersDB={playersDB} />)}
     </span>
   );
+}
+
+// FAAB column: a waiver bid (or $0 for a free pickup), or dollars a trade side received / sent.
+function FaabCell({ team, type }) {
+  if (type === 'waiver' || type === 'free_agent') {
+    const amt = team.faab || 0;
+    return <span className={`font-mono text-xs font-bold tabular-nums ${amt > 0 ? 'text-[var(--live)]' : 'text-[var(--muted)]'}`}>${amt}</span>;
+  }
+  if (team.faabNet > 0) return <span className="font-mono text-xs font-bold tabular-nums text-[var(--pos)]">+${team.faabNet}</span>;
+  if (team.faabNet < 0) return <span className="font-mono text-xs font-bold tabular-nums text-[var(--neg)]">-${-team.faabNet}</span>;
+  return <span className="text-xs text-[var(--muted)]">—</span>;
 }
 
 function FaabTags({ team }) {
@@ -106,29 +117,26 @@ function FaabTags({ team }) {
 
 const TYPE_LABEL = { trade: 'Trade', waiver: 'Waiver', free_agent: 'Add/Drop' };
 
-// One compact row (a line or two): conference dot, type, team, players as chips, FAAB, time.
-// Trades put each side on its own line ("A gets X, Y" / "B gets Z"). `repeatTeam` is false when the
-// row above (same group) is the same team, so the name isn't repeated down a streak of moves.
-function MoveItem({ t, playersDB, repeatTeam }) {
+// One row per move, in fixed columns so every row lines up: conference, team, players added (+),
+// players dropped (-), then type and time. A trade has a line per side, each listing what that side
+// got (the other side's "-" would just repeat it). Phones stack the team above its players.
+const MOVE_GRID = 'grid grid-cols-1 gap-x-3 gap-y-0.5 sm:grid-cols-[9.5rem_minmax(0,1fr)_minmax(0,1fr)_3.5rem] sm:items-start';
+function MoveItem({ t, playersDB }) {
   const trade = t.type === 'trade' && t.teams.length > 1;
   return (
-    <div data-move className="flex min-h-11 flex-wrap items-start gap-x-2 gap-y-0.5 px-3 py-1.5 sm:px-4">
+    <div data-move className="flex min-h-11 items-start gap-x-2 px-3 py-1.5 sm:px-4">
       <span className={`mt-0.5 w-9 shrink-0 rounded-full px-1.5 py-0.5 text-center text-[11px] font-bold ${CONF_STYLES[t.conf].badge}`}>{t.conf}</span>
-      <div className="min-w-0 flex-1">
-        {trade ? t.teams.map(team => (
-          <div key={team.manager} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm">
-            <TeamName manager={team.manager} conf={t.conf} showLogo={false} className="font-bold" />
-            <span className="text-[var(--muted)]">gets</span>
-            <PlayerList team={team} showDrops={false} playersDB={playersDB} />
-            <FaabTags team={team} />
-          </div>
-        )) : t.teams.map(team => (
-          <div key={team.manager} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm">
-            {repeatTeam
-              ? <TeamName manager={team.manager} conf={t.conf} showLogo={false} className="font-bold" />
-              : <span className="text-xs text-[var(--muted)]">same team</span>}
-            <PlayerList team={team} showDrops playersDB={playersDB} />
-            <FaabTags team={team} />
+      <div className="min-w-0 flex-1 space-y-1">
+        {t.teams.map(team => (
+          <div key={team.manager} className={`${MOVE_GRID} text-sm`}>
+            <span className="flex min-w-0 flex-wrap items-center gap-x-1.5">
+              <TeamName manager={team.manager} conf={t.conf} showLogo={false} className="min-w-0 truncate font-bold" />
+              {trade && <span className="text-xs text-[var(--muted)]">gets</span>}
+              <span className="sm:hidden"><FaabTags team={team} /></span>
+            </span>
+            <PlayerColumn ids={team.adds} sign="+" playersDB={playersDB} />
+            {trade ? <span className="hidden sm:block" /> : <PlayerColumn ids={team.drops} sign="-" playersDB={playersDB} />}
+            <span className="hidden sm:block sm:text-right"><FaabCell team={team} type={t.type} /></span>
           </div>
         ))}
       </div>
@@ -189,6 +197,13 @@ export default function ActivityTab({ afcTransactions, nfcTransactions, afcRoste
         <Segmented size="sm" ariaLabel="Conference" options={CONF_OPTIONS} value={conf} onChange={changeConf} />
       </CardHeader>
 
+      {!loading && combined.length > 0 && (
+        <div className="hidden items-center gap-x-2 border-b border-[var(--border)]/60 px-3 py-1 text-[11px] font-bold uppercase tracking-wide text-[var(--muted)] sm:flex sm:px-4">
+          <span className="w-9 shrink-0" />
+          <span className={`${MOVE_GRID} min-w-0 flex-1`}><span>Team</span><span className="text-[var(--pos)]">+ Added</span><span className="text-[var(--neg)]">- Dropped</span><span className="text-right">FAAB</span></span>
+          <span className="w-16 shrink-0 text-right">Type</span>
+        </div>
+      )}
       {loading && <div className="p-3"><SkeletonRows rows={4} /></div>}
       {!loading && combined.length === 0 && <div className="p-3 text-sm text-[var(--muted)]">{EMPTY_LABELS[typeFilter]}</div>}
 
@@ -199,11 +214,7 @@ export default function ActivityTab({ afcTransactions, nfcTransactions, afcRoste
             <span className="font-semibold normal-case tracking-normal text-[var(--muted)]">{g.items.length} {g.items.length === 1 ? 'move' : 'moves'}</span>
           </h4>
           <div className="divide-y divide-[var(--border)]/50">
-            {g.items.map((t, i) => {
-              const prev = g.items[i - 1];
-              const same = prev && t.teams.length === 1 && prev.teams.length === 1 && prev.teams[0].manager === t.teams[0].manager && prev.conf === t.conf;
-              return <MoveItem key={`${t.conf}-${t.id}`} t={t} playersDB={playersDB} repeatTeam={!same} />;
-            })}
+            {g.items.map(t => <MoveItem key={`${t.conf}-${t.id}`} t={t} playersDB={playersDB} />)}
           </div>
         </section>
       ))}

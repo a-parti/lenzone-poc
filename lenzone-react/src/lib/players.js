@@ -180,17 +180,31 @@ export function computeTeamWeeklyTotals(starters, weekProjections, scoringSettin
   };
 }
 
-// Real move count per manager: one count per completed transaction they're party to (waiver claim,
-// free-agent add, drop, or trade) -- sourced directly from Sleeper's transaction log, not inferred.
+// Roster moves per manager, from Sleeper's completed transactions (waiver claims, free-agent adds,
+// drops, trades). A swap counts once however Sleeper recorded it: an add-and-drop in one transaction
+// is one move, and so is a drop-only transaction paired with an add-only one by the same team in the
+// same week (e.g. drop a player, then claim someone off waivers). Per team per week:
+//   moves = trades + add-and-drop transactions + max(add-only, drop-only)
 function computeMoveCounts(transactions, rosterIdMap) {
-  const counts = {};
-  transactions.filter(t => t.status === 'complete').forEach(t => {
-    const rosterIds = new Set([...Object.values(t.adds || {}), ...Object.values(t.drops || {})]);
-    rosterIds.forEach(rosterId => {
+  const tally = {};
+  (transactions || []).filter(t => t.status === 'complete').forEach(t => {
+    const adds = Object.values(t.adds || {});
+    const drops = Object.values(t.drops || {});
+    new Set([...adds, ...drops]).forEach(rosterId => {
       const manager = rosterIdMap[rosterId];
       if (!manager) return;
-      counts[manager] = (counts[manager] || 0) + 1;
+      const key = `${manager}|${t.leg || 0}`;
+      const row = tally[key] || (tally[key] = { manager, single: 0, addOnly: 0, dropOnly: 0 });
+      const added = adds.includes(rosterId);
+      const dropped = drops.includes(rosterId);
+      if (t.type === 'trade' || (added && dropped)) row.single += 1;
+      else if (added) row.addOnly += 1;
+      else row.dropOnly += 1;
     });
+  });
+  const counts = {};
+  Object.values(tally).forEach(r => {
+    counts[r.manager] = (counts[r.manager] || 0) + r.single + Math.max(r.addOnly, r.dropOnly);
   });
   return counts;
 }

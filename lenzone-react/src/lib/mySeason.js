@@ -620,7 +620,8 @@ export function buildSeasonReport({
     lineupMisses: lineupMisses.slice(0, 6), perfectWeeks, avgLeft,
     topStarters: topStarters.slice(0, 8), bestGame, byPosition, topBench: topBench.slice(0, 5), topAgainst: topAgainst.slice(0, 5),
     dramaPlayers: dramaRow ? dramaRow.players.slice(0, 5) : [],
-    moves: moveList.length, faabByWeek, faabTotal,
+    // Same deduped count as the standings (trades included), so the two pages always agree.
+    moves: row?.moves ?? moveList.length, faabByWeek, faabTotal,
     // The same trade objects the Fleece meter renders, so the page can reuse its cards.
     tradeList: (fleece?.trades || []).filter(tr => tr.sides.some(s => s.manager === manager)),
     moveLog, upcoming,

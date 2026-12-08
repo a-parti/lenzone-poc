@@ -26,10 +26,20 @@ export function CardHeader({ title, meta = null, children = null }) {
   );
 }
 
-// Sticky row of section links with scroll-spy: the section in view gets accent text and an underline,
-// sections are split by thin vertical lines. Sections are elements with id `${prefix}${id}`.
+// Page and section tabs (TabBar, JumpBar) share one look so they read as navigation at a glance: a
+// tinted rounded bar, and the active tab raised onto the page surface with accent text and a thick
+// accent underline. The Segmented pill (accent fill) stays reserved for changing how one card displays.
+const NAV_BAR = 'flex gap-1 rounded-xl border border-[var(--border)] bg-[var(--surface2)] p-1';
+const navTab = active => `inline-flex min-h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-4 text-sm font-extrabold transition-colors ${
+  active
+    ? 'bg-[var(--surface)] text-[var(--accent)] shadow-[inset_0_-3px_0_var(--accent),0_1px_2px_rgb(0_0_0/0.12)]'
+    : 'text-[var(--text2)] hover:bg-[var(--surface)]/60 hover:text-[var(--text)]'
+}`;
+
+// Sticky row of section links with scroll-spy: the section in view is highlighted (see navTab).
+// Sections are elements with id `${prefix}${id}`.
 // `onJump(id)` runs first (e.g. to expand a collapsed section) and the scroll follows a frame later.
-export function JumpBar({ items, prefix = '', label = 'Jump to a section', onJump = null }) {
+export function JumpBar({ items, prefix = '', label = 'Jump to a section', onJump = null, sticky = true }) {
   const [active, setActive] = useState(items[0]?.[0] ?? null);
   const go = (id) => {
     if (onJump) onJump(id);
@@ -52,15 +62,13 @@ export function JumpBar({ items, prefix = '', label = 'Jump to a section', onJum
     return () => { window.removeEventListener('scroll', update); window.removeEventListener('resize', update); };
   }, [items, prefix]);
   return (
-    <nav aria-label={label} className="sticky top-[var(--sticky-top,0px)] z-30 border-b border-[var(--border)] bg-[var(--surface)]/80 backdrop-blur-md px-2">
-      <ScrollCue showHint={false} fadeVar="--surface" scrollerClassName="scroll-thin">
-        <div className="flex gap-1 pr-6">
-          {items.map(([id, text], i) => (
-            <React.Fragment key={id}>
-              {i > 0 && <span aria-hidden="true" className="my-2.5 w-px shrink-0 bg-[var(--border2)]" />}
-              <button type="button" onClick={() => go(id)} aria-current={active === id ? 'true' : undefined}
-                className={`min-h-11 shrink-0 border-b-2 px-3.5 text-[13px] font-bold transition-colors ${active === id ? 'border-[var(--accent)] text-[var(--accent)]' : 'border-transparent text-[var(--text2)] hover:text-[var(--text)]'}`}>{text}</button>
-            </React.Fragment>
+    <nav aria-label={label} className={sticky ? "sticky top-[var(--sticky-top,0px)] z-30 bg-[var(--bg)]/85 py-1.5 backdrop-blur-md" : "py-1"}>
+      <ScrollCue showHint={false} fadeVar="--surface2" scrollerClassName="scroll-thin">
+        <div className={`${NAV_BAR} w-max min-w-full items-center pr-6`}>
+          <span className="shrink-0 pl-2 pr-1 text-[10px] font-bold uppercase tracking-wider text-[var(--muted)]">On this page</span>
+          {items.map(([id, text]) => (
+            <button key={id} type="button" onClick={() => go(id)} aria-current={active === id ? 'true' : undefined}
+              className={`${navTab(active === id)} !min-h-9 !px-3 !text-[13px]`}>{text}</button>
           ))}
         </div>
       </ScrollCue>
@@ -72,15 +80,12 @@ export function JumpBar({ items, prefix = '', label = 'Jump to a section', onJum
 // Same look as JumpBar; the Segmented pill is only for changing how one card displays.
 export function TabBar({ options, value, onChange, ariaLabel }) {
   return (
-    <div role="tablist" aria-label={ariaLabel} className="flex max-w-full flex-nowrap overflow-x-auto scroll-thin border-b border-[var(--border)]">
-      {options.map((o, i) => (
-        <React.Fragment key={o.value}>
-          {i > 0 && <span aria-hidden="true" className="my-2.5 w-px shrink-0 bg-[var(--border2)]" />}
-          <button type="button" role="tab" aria-selected={value === o.value} onClick={() => onChange(o.value)}
-            className={`inline-flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 -mb-px px-3.5 text-[13px] font-bold transition-colors ${value === o.value ? 'border-[var(--accent)] text-[var(--accent)]' : 'border-transparent text-[var(--text2)] hover:text-[var(--text)]'}`}>
-            {o.icon ? <o.icon className="h-4 w-4" aria-hidden="true" /> : null}{o.label}
-          </button>
-        </React.Fragment>
+    <div role="tablist" aria-label={ariaLabel} className={`${NAV_BAR} max-w-full flex-nowrap overflow-x-auto scroll-thin`}>
+      {options.map(o => (
+        <button key={o.value} type="button" role="tab" aria-selected={value === o.value} onClick={() => onChange(o.value)}
+          className={navTab(value === o.value)}>
+          {o.icon ? <o.icon className="h-4 w-4" aria-hidden="true" /> : null}{o.label}
+        </button>
       ))}
     </div>
   );

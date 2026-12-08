@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef, lazy, Suspense } from 'react';
-import { Trophy, Swords, Megaphone, RefreshCw, X, Activity, ListOrdered, Users, Calendar, Search, GitBranch, Copy, Check, Info, Sparkles, ChartColumn } from 'lucide-react';
+import { Trophy, Swords, Megaphone, RefreshCw, X, Users, Calendar, Search, GitBranch, Copy, Check, Info, Sparkles, ChartColumn } from 'lucide-react';
 import AnimatedLogo from './components/AnimatedLogo';
 import { CONF_STYLES } from './lib/theme';
 import {
@@ -56,10 +56,10 @@ const WeekHighlights = lazy(() => import('./components/GraphsTab').then(m => ({ 
 const MySeasonTab = lazy(() => import('./components/MySeasonTab'));
 const BroadcastGraphs = lazy(() => import('./components/BroadcastGraphs'));
 import { getRealName } from './lib/realNames';
-import { scoringFieldFor, computeRosterProjection, computeBlendedRosterScore, buildOwnerMap, buildAcquisitionHistory, computeMoveCounts, playerLabel, projectedPoints, computeWaiverWireMvp, computePlayerHighlights } from './lib/players';
+import { scoringFieldFor, computeRosterProjection, computeBlendedRosterScore, buildOwnerMap, buildAcquisitionHistory, computeMoveCounts, playerLabel, projectedPoints, computeCustomProjectedPoints, computeWaiverWireMvp, computePlayerHighlights } from './lib/players';
 import { Button, TeamPicker, useEscapeKey, SkeletonRows } from './components/shared';
 import ExportControls from './components/ExportControls';
-import { CardHeader, Segmented, WeekStepper, useWeekSwipe, JumpBar, TabBar } from './components/ui';
+import { CardHeader, Segmented, WeekStepper, useWeekSwipe, JumpBar } from './components/ui';
 import useElementPngExport from './hooks/useElementPngExport';
 import { copyTextToClipboard } from './lib/clipboard';
 import { defaultBrowseWeek, sleeperCurrentWeek, effectiveNflWeek } from './lib/weekSelection';
@@ -322,21 +322,12 @@ function BadgeKey() {
   );
 }
 
-// League is one nav tab with three pages (like Sleeper's League tab): the standings, the weekly
-// scoreboard and rosters / activity. Each keeps its own link (#standings, #matchups, #players).
+// League is one nav tab and one scrolling page (sections in this order, ids league-<key>), with a
+// sticky jump bar. Each section keeps its own link (#standings, #matchups, #stats, #players).
 const LEAGUE_PAGES = [['standings', 'Standings'], ['matchups', 'Scoreboard'], ['stats', 'Stats'], ['players', 'Rosters & Moves']];
-function LeagueNav({ active, onNavigate }) {
-  return (
-    <div className="w-full">
-      <TabBar ariaLabel="League pages" value={active} onChange={(id) => active !== id && onNavigate(id)}
-        options={LEAGUE_PAGES.map(([value, label]) => ({
-          value,
-          // Phones get "Rosters" so all four pages fit on one line.
-          label: value === 'players' ? <><span className="sm:hidden">Rosters</span><span className="hidden sm:inline">{label}</span></> : label
-        }))} />
-    </div>
-  );
-}
+// Rosters & Moves sub-sections (ids lg-<key>) for its in-section link row.
+const LEAGUE_SECTIONS = [['activity', 'Activity'], ['search', 'Player Search'], ['rosters', 'Rosters'], ['draft', 'Draft Board']];
+const SECTION_SCROLL = 'scroll-mt-[calc(var(--sticky-top,0px)+3.5rem)]';
 
 const STANDINGS_SORT_ACCESSORS = {
   rank: item => item.rank,
@@ -921,7 +912,7 @@ function StandingsTable({ conf, rows: standingRows, afcData, nfcData, latestComp
               <SortHeader label="Playoff odds" sortKey="playoffPct" activeKey={sortKey} dir={sortDir} onClick={handleSort} title={PLAYOFF_ODDS_METHOD} />
               <SortHeader label="Last 4" sortKey="form" activeKey={sortKey} dir={sortDir} onClick={handleSort} title="Record over the last 4 weeks, counting both games each week. Hover a team for week-by-week results." />
               <SortHeader label="Draft" sortKey="draft" activeKey={sortKey} dir={sortDir} onClick={handleSort} title="Draft position: where this team picked in its conference draft" />
-              <SortHeader label="Moves" sortKey="moves" activeKey={sortKey} dir={sortDir} onClick={handleSort} title="Roster moves this season: every completed waiver claim, free-agent add, drop and trade" />
+              <SortHeader label="Moves" sortKey="moves" activeKey={sortKey} dir={sortDir} onClick={handleSort} title="Roster moves this season: waiver claims, free-agent adds, drops and trades. A drop and an add in the same week count as one move" />
             </tr>
           </thead>
           <tbody className="divide-y divide-[var(--border)]/70">
@@ -961,7 +952,7 @@ function StandingsTable({ conf, rows: standingRows, afcData, nfcData, latestComp
                 <td className="py-2 px-2"><PlayoffOddsCell item={item} /></td>
                 <td className="py-2 px-2"><RecentForm form={item.form} /></td>
                 <td className="py-2 px-2 tabular-nums text-[var(--text2)]" title="Where this team picked in its conference draft">{item.draft != null ? `#${item.draft}` : '—'}</td>
-                <td className="py-2 px-2 tabular-nums font-semibold" title="Roster moves this season: waiver claims, free-agent adds, drops and trades">{item.moves ?? 0}</td>
+                <td className="py-2 px-2 tabular-nums font-semibold" title="Roster moves this season: waiver claims, free-agent adds, drops and trades. A drop and an add in the same week count as one move">{item.moves ?? 0}</td>
               </tr>
               );
             })}
@@ -1208,6 +1199,9 @@ export default function App() {
   // reload) rather than only in memory. A bare visit to the root URL (no hash at all) always opens
   // Standings; Home (the team picker) is one tap away on the header logo.
   const [activeTab, setActiveTabState] = useState(() => tabFromHash() || "standings");
+  // Standings, Scoreboard, Stats and Rosters & Moves are one scrolling League page; each keeps its
+  // own link (#standings, #matchups, #stats, #players), which scrolls to that section.
+  const isLeaguePage = LEAGUE_PAGES.some(([id]) => id === activeTab);
   const setActiveTab = (id) => {
     setActiveTabState(id);
     window.history.pushState(null, '', `#${id}`);
@@ -1248,7 +1242,6 @@ export default function App() {
     const handler = () => {
       const id = tabFromHash();
       if (id) setActiveTabState(id);
-      if (rawTabFromHash() === "activity") setPlayersSubTab("activity");
     };
     window.addEventListener('popstate', handler);
     return () => window.removeEventListener('popstate', handler);
@@ -1413,7 +1406,6 @@ export default function App() {
   // week instead of preserving an older week the viewer browsed. On Tuesdays that is the just-
   // completed week; Sleeper's newer week remains the official current-week ID everywhere else.
   const navigateToTab = (id) => {
-    if (id === 'activity') setPlayersSubTab('activity');
     if (LEGACY_TAB_PARENTS[id]) id = LEGACY_TAB_PARENTS[id];
     if (id === 'currentWeek' || id === 'matchups' || id === 'teams') {
       setSelectedWeek(defaultSelectedWeek);
@@ -1441,8 +1433,16 @@ export default function App() {
   }, [nflState.week, hasLoadedOnce, weekAdvancedEarly]);
   // Only Scoreboard and Match have playoff weeks; every other page that shares the week stays in the regular season.
   useEffect(() => {
-    if (selectedWeek > SEASON_WEEKS && activeTab !== 'matchups' && activeTab !== 'currentWeek') setSelectedWeek(SEASON_WEEKS);
-  }, [selectedWeek, activeTab]);
+    if (selectedWeek > SEASON_WEEKS && !isLeaguePage && activeTab !== 'currentWeek') setSelectedWeek(SEASON_WEEKS);
+  }, [selectedWeek, activeTab, isLeaguePage]);
+  // Opening one of the League links scrolls to its section (Standings is the top of the page).
+  useEffect(() => {
+    if (!isLeaguePage) return;
+    requestAnimationFrame(() => {
+      if (activeTab === 'standings') window.scrollTo({ top: 0 });
+      else document.getElementById(`league-${activeTab}`)?.scrollIntoView({ block: 'start' });
+    });
+  }, [activeTab, isLeaguePage]);
 
   // Sleeper failures used to be swallowed silently (empty tabs, no explanation). Track them so a
   // visible banner can say so and offer a retry, plus a "last updated" time.
@@ -1485,7 +1485,7 @@ export default function App() {
   // live scoreboard after that handoff without mixing postseason scores into regular-season PF.
   // The Scoreboard and Match pull the same Weeks 15-17 while a playoff week is selected.
   useEffect(() => {
-    if (activeTab !== 'playoffs' && !(isPlayoffWeek && (activeTab === 'matchups' || activeTab === 'currentWeek'))) return;
+    if (activeTab !== 'playoffs' && !(isPlayoffWeek && (isLeaguePage || activeTab === 'currentWeek'))) return;
     const hasAfcMap = Object.keys(afcData.rosterIdMap).length > 0;
     const hasNfcMap = Object.keys(nfcData.rosterIdMap).length > 0;
     if (!hasAfcMap || !hasNfcMap) return;
@@ -1504,7 +1504,7 @@ export default function App() {
       cancelled = true;
       stopPolling();
     };
-  }, [activeTab, isPlayoffWeek, afcLeagueId, nfcLeagueId, afcData.rosterIdMap, nfcData.rosterIdMap]);
+  }, [activeTab, isLeaguePage, isPlayoffWeek, afcLeagueId, nfcLeagueId, afcData.rosterIdMap, nfcData.rosterIdMap]);
 
   useEffect(() => {
     fetchPlayersDB().then(db => { setPlayersDB(db); setPlayersLoading(false); });
@@ -1604,11 +1604,27 @@ export default function App() {
     .flatMap(s => Object.entries(s || {}).filter(([, v]) => Number(v) !== 0).map(([k]) => k)))].sort();
   const scoredKeySig = scoredStatKeys.join(',');
   useEffect(() => {
-    if (activeTab !== 'myseason' || latestCompletedWeek < 1 || !scoredKeySig || (seasonStats.throughWeek === latestCompletedWeek && seasonStats.keySig === scoredKeySig)) return;
+    // Also needed by the League page's draft board (season points per pick).
+    if ((activeTab !== 'myseason' && !isLeaguePage) || latestCompletedWeek < 1 || !scoredKeySig || (seasonStats.throughWeek === latestCompletedWeek && seasonStats.keySig === scoredKeySig)) return;
     let cancelled = false;
     fetchSeasonStats(SEASON_YEAR, latestCompletedWeek, scoredKeySig.split(',')).then(byWeek => { if (!cancelled) setSeasonStats({ throughWeek: latestCompletedWeek, byWeek, keySig: scoredKeySig }); });
     return () => { cancelled = true; };
-  }, [activeTab, latestCompletedWeek, seasonStats.throughWeek, seasonStats.keySig, scoredKeySig]);
+  }, [activeTab, isLeaguePage, latestCompletedWeek, seasonStats.throughWeek, seasonStats.keySig, scoredKeySig]);
+  // Each player's total fantasy points this season under the league's own scoring (every game he
+  // played, whether started, benched or unrostered), from Sleeper's weekly stats.
+  const seasonStatsLoaded = seasonStats.throughWeek === latestCompletedWeek && seasonStats.keySig === scoredKeySig;
+  const seasonPointsById = useMemo(() => {
+    const scoring = afcData?.scoringSettings || nfcData?.scoringSettings;
+    if (!seasonStatsLoaded || !scoring) return null;
+    const totals = {};
+    Object.values(seasonStats.byWeek).forEach(week => {
+      Object.entries(week || {}).forEach(([id, stats]) => {
+        const pts = computeCustomProjectedPoints(stats, scoring);
+        if (pts != null) totals[id] = (totals[id] || 0) + pts;
+      });
+    });
+    return totals;
+  }, [seasonStatsLoaded, seasonStats.byWeek, afcData?.scoringSettings, nfcData?.scoringSettings]);
 
   // Real kickoff time + live status/clock for the currently viewed week, from ESPN's public
   // scoreboard (Sleeper's own schedule feed has no game clock). During games, refresh it on the
@@ -1942,10 +1958,11 @@ export default function App() {
     if (!playoffScenarios.AFC || !playoffScenarios.NFC || nextWeek > SEASON_WEEKS) return null;
     const pool = (scen, rows) => rows
       .filter(r => scen[r.manager] && scen[r.manager].worstRank > 5)
-      .map(r => ({ manager: r.manager, pf: r.pf, sure: scen[r.manager].bestRank > 5 }));
+      .map(r => ({ manager: r.manager, pf: r.pf, rank: r.rank, sure: scen[r.manager].bestRank > 5 }));
     return {
       week: nextWeek,
       tags: { ...computeStakes(playoffScenarios.AFC), ...computeStakes(playoffScenarios.NFC) },
+      grids: Object.fromEntries([...Object.entries(playoffScenarios.AFC), ...Object.entries(playoffScenarios.NFC)].map(([m, x]) => [m, x.grid])),
       pools: { AFC: pool(playoffScenarios.AFC, afcStandings), NFC: pool(playoffScenarios.NFC, nfcStandings) }
     };
   }, [playoffScenarios, latestCompletedWeek, afcStandings, nfcStandings]);
@@ -2222,15 +2239,14 @@ export default function App() {
     [nfcDraft, nfcTransactions, nfcData.rosterIdMap]
   );
 
-  // League tab sections; Activity (trades and waivers) opens first, and old #activity links land there.
-  const [playersSubTab, setPlayersSubTab] = useState("activity");
+  // Rosters & Moves is one scrolling page; Activity is first, so old #activity links land on it.
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
 
   // Home isn't listed as a nav tab -- the header logo links there, and the header's team picker
   // covers what Home is for.
   const tabs = [
     // League covers Standings, Scoreboard (id "matchups"), Stats and Rosters & Moves (id "players");
-    // see LeagueNav. Match is your own matchup for the week.
+    // see LEAGUE_PAGES. Match is your own matchup for the week.
     { id: "standings", label: "League", shortLabel: "League", icon: Trophy, keywords: "standings table odds scoreboard matchups rosters activity draft" },
     { id: "currentWeek", label: "Match", shortLabel: "Match", icon: Calendar, keywords: "my week matchup" },
     { id: "playoffs", label: "Playoffs", shortLabel: "Playoffs", icon: GitBranch },
@@ -2439,16 +2455,37 @@ export default function App() {
             onRefreshPlayerNews={() => Promise.all([refreshHeadlines(), refreshPlayerNotes()])}
           />
         )}
+        {/* The whole league's scoreboard for the same week, under your own matchup (same view as the
+            Scoreboard page, including playoff stakes in the final regular-season week). */}
+        {activeTab === "currentWeek" && (
+          <section aria-label={`Week ${selectedWeek} league scoreboard`} className="max-w-7xl mx-auto w-full mt-8 space-y-2">
+            <h2 className="font-display text-xl font-extrabold text-[var(--text)]">Around the league · Week {selectedWeek}</h2>
+            {playoffWeek ? (
+              <PlayoffWeekGames
+                week={selectedWeek} data={playoffWeek} projected={projectedScoreByManager}
+                seedsLocked={latestCompletedWeek >= SEASON_WEEKS} myTeam={resolvedMyTeamManager}
+              />
+            ) : (
+              <WeekGames
+                week={selectedWeek} afcSeason={afcSeason} nfcSeason={nfcSeason} crossPairs={weekCrossPairs}
+                projected={projectedScoreByManager} isFinal={isSelectedWeekFinal}
+                myTeam={resolvedMyTeamManager}
+                stakes={scoreboardStakes && scoreboardStakes.week === selectedWeek ? scoreboardStakes : null}
+              />
+            )}
+          </section>
+        )}
 
         {/* TAB: STANDINGS -- one toolbar row, then the table(s). */}
-        {activeTab === "standings" && (
-          <div className="space-y-4">
+        {isLeaguePage && <JumpBar prefix="league-" label="League sections" items={LEAGUE_PAGES} />}
+        {isLeaguePage && (
+          <div id="league-standings" className={`space-y-4 mt-3 ${SECTION_SCROLL}`}>
+            <h2 className="font-display text-2xl font-extrabold text-[var(--text)]">Standings</h2>
               <>
                 {/* One toolbar row: the League pages, scope, table detail (wider screens), which
                     conference (narrower screens, one at a time), the season series and the rules.
                     Then the table. */}
                 <div className="flex flex-wrap items-center gap-x-2 sm:gap-x-3 gap-y-2">
-                  <LeagueNav active="standings" onNavigate={navigateToTab} />
                   <StandingsScopeToggle scope={standingsScope} onChange={chooseStandingsScope} target="table" />
                   {standingsScope === "conference" && (
                     <>
@@ -2498,24 +2535,6 @@ export default function App() {
                   </div>
                 )}
               </>
-          </div>
-        )}
-
-        {/* TAB: STATS -- the League Points chart, then the meters, trends and weekly charts. */}
-        {activeTab === "stats" && (
-          <div className="space-y-4">
-            <LeagueNav active="stats" onNavigate={navigateToTab} />
-            <GraphsTab
-              afcStandings={afcStandings} nfcStandings={nfcStandings}
-              scope={standingsScope} onScopeChange={(scope) => chooseStandingsScope(scope, null)}
-              confPick={standingsConf} onConfPick={setStandingsConfPick}
-              luck={funLuck} heat={funHeat} completedWeeks={completedWeeks}
-              fleece={funFleece} sitStart={funSitStart} boomBust={funBoomBust} seasonBoom={funSeasonBoom} waiver={funWaiver} draft={funDraft} playersLoading={playersLoading}
-              standingsHistory={standingsHistory} weeklyPfPaHistory={weeklyPfPaHistory}
-              afcManagers={afcManagers} nfcManagers={nfcManagers}
-              hexColorMap={teamHexColorMap} latestCompletedWeek={latestCompletedWeek}
-              logoMap={teamLogoMap}
-            />
           </div>
         )}
 
@@ -2577,10 +2596,10 @@ export default function App() {
 
         {/* TAB: MATCHUPS -- the week's games (tap one for both lineups), the scores chart, then the
             full-season schedule grid, one per conference. */}
-        {activeTab === "matchups" && (
-          <div className="space-y-6 max-w-7xl mx-auto w-full" {...weekSwipe}>
-            <LeagueNav active="matchups" onNavigate={navigateToTab} />
-            <JumpBar prefix="sb-" label="Jump to a Scoreboard section" items={isPlayoffWeek ? [['games', 'Games'], ['grid', 'Season grid']] : [['games', 'Games'], ['scores', 'Scores chart'], ['highlights', 'Week highlights'], ['grid', 'Season grid']]} />
+        {isLeaguePage && (
+          <div id="league-matchups" className={`space-y-6 max-w-7xl mx-auto w-full mt-12 ${SECTION_SCROLL}`} {...weekSwipe}>
+            <h2 className="font-display text-2xl font-extrabold text-[var(--text)]">Scoreboard</h2>
+            <JumpBar sticky={false} prefix="sb-" label="Jump to a Scoreboard section" items={isPlayoffWeek ? [['games', 'Games'], ['grid', 'Season grid']] : [['games', 'Games'], ['scores', 'Scores chart'], ['highlights', 'Week highlights'], ['grid', 'Season grid']]} />
             <div id="sb-games" className="space-y-3 scroll-mt-[calc(var(--sticky-top,0px)+3rem)]">
             <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
               <WeekStepper week={selectedWeek} weeks={SEASON_WEEKS} onChange={chooseWeek} current={currentSleeperWeek} ariaLabel="Week" playoffWeeks={PLAYOFF_WEEKS} />
@@ -2646,17 +2665,44 @@ export default function App() {
           </div>
         )}
 
-        {/* TAB: LEAGUE (id "players") -- league activity, player search, rosters and the draft board. */}
-        {activeTab === "players" && (
-          <div className="space-y-4">
-              <div className="space-y-2">
-                <LeagueNav active="players" onNavigate={navigateToTab} />
-                <TabBar ariaLabel="Rosters and activity" value={playersSubTab} onChange={setPlayersSubTab}
-                  options={[["activity", "Activity", Activity], ["search", "Player Search", Search], ["rosters", "Rosters", Users], ["draft", "Draft Board", ListOrdered]].map(([value, label, icon]) => ({ value, label, icon }))} />
-              </div>
-              <div className="space-y-6">
+        {/* TAB: STATS -- the League Points chart, then the meters, trends and weekly charts. */}
+        {isLeaguePage && (
+          <div id="league-stats" className={`space-y-4 mt-12 ${SECTION_SCROLL}`}>
+            <h2 className="font-display text-2xl font-extrabold text-[var(--text)]">Stats</h2>
+            <GraphsTab
+              afcStandings={afcStandings} nfcStandings={nfcStandings}
+              scope={standingsScope} onScopeChange={(scope) => chooseStandingsScope(scope, null)}
+              confPick={standingsConf} onConfPick={setStandingsConfPick}
+              luck={funLuck} heat={funHeat} completedWeeks={completedWeeks}
+              fleece={funFleece} sitStart={funSitStart} boomBust={funBoomBust} seasonBoom={funSeasonBoom} waiver={funWaiver} draft={funDraft} playersLoading={playersLoading}
+              standingsHistory={standingsHistory} weeklyPfPaHistory={weeklyPfPaHistory}
+              afcManagers={afcManagers} nfcManagers={nfcManagers}
+              hexColorMap={teamHexColorMap} latestCompletedWeek={latestCompletedWeek}
+              logoMap={teamLogoMap}
+            />
+          </div>
+        )}
 
-                {playersSubTab === "search" && (
+        {/* TAB: LEAGUE (id "players") -- league activity, player search, rosters and the draft board. */}
+        {isLeaguePage && (
+          <div id="league-players" className={`space-y-4 mt-12 ${SECTION_SCROLL}`}>
+            <h2 className="font-display text-2xl font-extrabold text-[var(--text)]">Rosters &amp; Moves</h2>
+              {/* One scrolling page (like Scoreboard, Stats and Playoffs): every section stacked, with a
+                  sticky jump bar that follows the scroll. */}
+              <div className="space-y-2">
+                <JumpBar sticky={false} prefix="lg-" label="Jump to a Rosters & Moves section" items={LEAGUE_SECTIONS} />
+              </div>
+              <div className="space-y-8">
+
+                <section id="lg-activity" className={SECTION_SCROLL}>
+                  <ActivityTab
+                    afcTransactions={afcTransactions} nfcTransactions={nfcTransactions}
+                    afcRosterIdMap={afcData.rosterIdMap} nfcRosterIdMap={nfcData.rosterIdMap}
+                    playersDB={playersDB} loading={transactionsLoading}
+                  />
+                </section>
+                <section id="lg-search" className={SECTION_SCROLL}>
+                  <Suspense fallback={<SkeletonRows rows={4} />}>
                   <PlayersTab
                     key={resolvedMyTeamManager}
                     afcData={afcData} nfcData={nfcData}
@@ -2666,28 +2712,27 @@ export default function App() {
                     playersDB={playersDB} playersLoading={playersLoading}
                     focusManager={null} focusConf={null}
                   />
-                )}
-                {playersSubTab === "rosters" && (
+                  </Suspense>
+                </section>
+                <section id="lg-rosters" className={SECTION_SCROLL}>
+                  <Suspense fallback={<SkeletonRows rows={4} />}>
                   <RosterTab
                     afcData={afcData} nfcData={nfcData} afcSeason={afcSeason} nfcSeason={nfcSeason} playersDB={playersDB} playersLoading={playersLoading}
                     weekProjections={weekProjections} selectedWeek={selectedWeek} setSelectedWeek={setSelectedWeek} seasonWeeks={SEASON_WEEKS}
                     byTeamWeek={enrichedByTeamWeek}
                   />
-                )}
-                {playersSubTab === "activity" && (
-                  <ActivityTab
-                    afcTransactions={afcTransactions} nfcTransactions={nfcTransactions}
-                    afcRosterIdMap={afcData.rosterIdMap} nfcRosterIdMap={nfcData.rosterIdMap}
-                    playersDB={playersDB} loading={transactionsLoading}
-                  />
-                )}
-                {playersSubTab === "draft" && (
+                  </Suspense>
+                </section>
+                <section id="lg-draft" className={SECTION_SCROLL}>
+                  <Suspense fallback={<SkeletonRows rows={4} />}>
                   <DraftBoardTab
                     afcDraft={afcDraft} nfcDraft={nfcDraft}
                     afcRosterIdMap={afcData.rosterIdMap} nfcRosterIdMap={nfcData.rosterIdMap}
                     loading={draftLoading} playersDB={playersDB} focusConf={myTeamConf}
+                    seasonPoints={seasonPointsById} seasonPointsThrough={latestCompletedWeek}
                   />
-                )}
+                  </Suspense>
+                </section>
               </div>
           </div>
         )}

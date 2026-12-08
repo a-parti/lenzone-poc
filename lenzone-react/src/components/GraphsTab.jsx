@@ -85,7 +85,7 @@ export default function GraphsTab({
 
   return (
     <div className="mx-auto w-full max-w-7xl space-y-4 sm:space-y-6">
-      <JumpBar prefix="st-" label="Jump to a stats section" items={GROUPS.map(g => [g.key, g.label])} onJump={openGroup} />
+      <JumpBar prefix="st-" label="Jump to a stats section" items={GROUPS.map(g => [g.key, g.label])} onJump={openGroup} sticky={false} />
       {GROUPS.map(g => (
         <section key={g.key} id={`st-${g.key}`} className="scroll-mt-[calc(var(--sticky-top,0px)+3rem)]">
           <button type="button" aria-expanded={open.has(g.key)} onClick={() => toggle(g.key)}

@@ -11,8 +11,9 @@ import {
   computeWeeklyAwards, buildConferenceList, rankConference, winProbability, roughWinProbability, computePointsAgainst, computeInConfRecord,
   computeCrossPointsAgainst, computeIntraGamesPlayed, computeInterGamesPlayed, buildStandingsHistory,
   buildWeeklyPfPaHistory,
-  buildPostseasonSeeds, computeRecentForm, computeOpponentsForWeek, computePrizeBadges, computeWinAndIn, simulateRootingGuide
+  buildPostseasonSeeds, computeRecentForm, computeOpponentsForWeek, computePrizeBadges, simulateRootingGuide
 } from './lib/statsMath';
+import { computePlayoffScenarios, summarizeScenario } from './lib/playoffScenarios';
 import { HIGH_SCORE_PRIZES } from './lib/highScorePrizes';
 const RosterTab = lazy(() => import('./components/RosterTab'));
 const ActivityTab = lazy(() => import('./components/ActivityTab'));
@@ -61,7 +62,7 @@ import ExportControls from './components/ExportControls';
 import { CardHeader, Segmented, WeekStepper, useWeekSwipe, JumpBar, TabBar } from './components/ui';
 import useElementPngExport from './hooks/useElementPngExport';
 import { copyTextToClipboard } from './lib/clipboard';
-import { defaultBrowseWeek, sleeperCurrentWeek } from './lib/weekSelection';
+import { defaultBrowseWeek, sleeperCurrentWeek, effectiveNflWeek } from './lib/weekSelection';
 import { startPolling } from './lib/polling';
 import { STANDINGS_PTS } from './lib/terms';
 import Abbr from './components/Abbr';
@@ -402,25 +403,39 @@ function SeedPill({ postseason, conf }) {
   );
 }
 
-// Playoffs page: each conference in current seed order with playoff and bye odds and clinch status.
-// One card per conference: the seed table (LP, PF, playoff and bye odds), a cut line after seed 6, and
-// the two "last spots" races shown inline on the rows they concern:
+// Playoffs page: each conference in seed order (or any column you sort by), with playoff and bye odds,
+// the best and worst seed each team can still finish at, and a "path" panel that spells out which
+// results get a team in and at what seed (see playoffScenarios.js, exact math, no simulation).
+// One card per conference. A cut line sits after seed 6 while sorted by seed, and the two "last spots"
+// races show inline on the rows they concern:
 //   Seed 5 is the last spot won on LP: the 5th and 6th teams by LP, plus anyone within one week's best
 //   swing (3 LP) of the 5th spot, show their LP gap to it.
 //   Seed 6 (wild card) goes to the most PF among everyone outside the top 5: the top four of those show
 //   who holds it and how far the rest trail.
 const LAST_SPOT_LP_RANGE = 3;
-function PlayoffRace({ rows, conf, latestCompletedWeek }) {
+const SCENARIO_TONE = { pos: 'text-[var(--pos)]', live: 'text-[var(--live)]', muted: 'text-[var(--muted)]' };
+const bestLabel = r => (r == null ? '—' : r <= 5 ? `#${r}` : 'WC');
+const worstLabel = r => (r == null ? '—' : r <= 5 ? `#${r}` : 'Out');
+// Numbers sort high-to-low the first time; seed, best, worst and name sort low-to-high.
+const RACE_COLUMNS = {
+  seed: 'asc', team: 'asc', lp: 'desc', pf: 'desc', best: 'asc', worst: 'asc', playoffPct: 'desc', byePct: 'desc'
+};
+
+function PlayoffRace({ rows, conf, latestCompletedWeek, scenarios }) {
+  const [sort, setSort] = useState({ key: 'seed', dir: 'asc' });
+  const [openTeam, setOpenTeam] = useState(null);
   const seeds = buildPostseasonSeeds(rows, conf);
   const byManager = new Map(rows.map(r => [r.manager, r]));
-  const final = latestCompletedWeek >= 14;
+  const sc = scenarios || EMPTY_OBJECT;
+  const otherConf = conf === 'AFC' ? 'NFC' : 'AFC';
+  const final = latestCompletedWeek >= SEASON_WEEKS;
   const lp = n => (Number.isInteger(n) ? n : n.toFixed(1));
   const notes = new Map();
   const addNote = (manager, text, tone) => notes.set(manager, [...(notes.get(manager) || []), { text, tone }]);
-  const sorted = [...rows].sort((a, b) => b.totalPts - a.totalPts || b.pf - a.pf);
-  if (sorted.length >= 7) {
-    const fifth = sorted[4];
-    sorted.forEach((t, i) => {
+  const sortedByLp = [...rows].sort((a, b) => b.totalPts - a.totalPts || b.pf - a.pf);
+  if (sortedByLp.length >= 7) {
+    const fifth = sortedByLp[4];
+    sortedByLp.forEach((t, i) => {
       const rank = i + 1;
       if (rank !== 5 && rank !== 6 && Math.abs(t.totalPts - fifth.totalPts) > LAST_SPOT_LP_RANGE) return;
       const diff = t.totalPts - fifth.totalPts;
@@ -430,27 +445,106 @@ function PlayoffRace({ rows, conf, latestCompletedWeek }) {
         : diff === 0 ? <>Tied with the 5th spot on <Abbr term="LP" /></> : <>{lp(-diff)} <Abbr term="LP" /> behind the 5th spot</>;
       addNote(t.manager, text, inSpot ? 'text-[var(--live)]' : 'text-[var(--muted)]');
     });
-    const outside = sorted.slice(5).sort((a, b) => b.pf - a.pf || b.totalPts - a.totalPts).slice(0, 4);
+    const outside = sortedByLp.slice(5).sort((a, b) => b.pf - a.pf || b.totalPts - a.totalPts).slice(0, 4);
     outside.forEach((t, i) => addNote(t.manager,
       i === 0 ? <>{final ? 'Won' : 'Holds'} the wild card on <Abbr term="PF" /></> : <>{(outside[0].pf - t.pf).toFixed(1)} <Abbr term="PF" /> behind the wild card</>,
       i === 0 ? 'text-[var(--live)]' : 'text-[var(--muted)]'));
   }
+
+  const accessors = {
+    seed: t => t.seed ?? 99,
+    team: t => t.manager.toLowerCase(),
+    lp: t => byManager.get(t.manager)?.totalPts ?? 0,
+    pf: t => byManager.get(t.manager)?.pf ?? 0,
+    best: t => sc[t.manager]?.bestRank ?? 99,
+    worst: t => sc[t.manager]?.worstRank ?? 99,
+    playoffPct: t => byManager.get(t.manager)?.playoffPct ?? -1,
+    byePct: t => byManager.get(t.manager)?.byePct ?? -1
+  };
+  const bySeed = sort.key === 'seed' && sort.dir === 'asc';
+  const shown = bySeed ? seeds : [...seeds].sort((a, b) => {
+    const x = accessors[sort.key](a);
+    const y = accessors[sort.key](b);
+    const cmp = x < y ? -1 : x > y ? 1 : 0;
+    return (sort.dir === 'asc' ? cmp : -cmp) || a.seed - b.seed;
+  });
+  const clickSort = key => setSort(s => (s.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: RACE_COLUMNS[key] }));
+  const head = (key, label, className = '', title) => {
+    const active = sort.key === key;
+    return (
+      <button type="button" onClick={() => clickSort(key)} title={title} aria-pressed={active}
+        className={`inline-flex items-center justify-end gap-0.5 whitespace-nowrap font-semibold uppercase hover:text-[var(--text)] ${active ? 'text-[var(--text2)]' : ''} ${className}`}>
+        {label}<span className="text-[9px]">{active ? (sort.dir === 'desc' ? '▼' : '▲') : ''}</span>
+      </button>
+    );
+  };
   const stat = 'hidden sm:block w-14 shrink-0 text-right tabular-nums text-sm text-[var(--text2)]';
+  const range = 'hidden sm:block w-11 shrink-0 text-right tabular-nums text-sm font-semibold';
+
+  const gameName = (g) => (
+    <>{g.winner} <span className="text-[var(--muted)]">over</span> {g.loser} <span className="text-[var(--muted)]">(wk {g.week})</span></>
+  );
+  const comboLabel = (c, s) => {
+    if (!s.crossOpponent) return c.winIntra ? `Beat ${s.opponent}` : `Lose to ${s.opponent}`;
+    if (c.winIntra && c.winCross) return 'Win both games';
+    if (!c.winIntra && !c.winCross) return 'Lose both games';
+    return c.winIntra ? `Win the ${conf} game, lose the ${otherConf} game` : `Lose the ${conf} game, win the ${otherConf} game`;
+  };
+  const comboResult = c => {
+    if (c.maxRank <= 5) return { text: `in, ${c.minRank === c.maxRank ? `seed #${c.minRank}` : `seed #${c.minRank} to #${c.maxRank}`}`, tone: 'pos' };
+    if (c.minRank <= 5) return { text: `needs help: seed #${c.minRank} at best, out of the top 5 at worst`, tone: 'live' };
+    return { text: 'out of the top 5, wild card on PF only', tone: 'muted' };
+  };
+
+  const detail = (team, s) => (
+    <li className="space-y-2 border-b border-[var(--border)]/60 bg-[var(--surface2)]/60 px-3 py-3 text-xs leading-relaxed text-[var(--text2)] sm:px-4">
+      {s.grid ? (
+        <div>
+          <div className="mb-1 font-bold uppercase tracking-wide text-[var(--muted)]">Week {latestCompletedWeek + 1} results</div>
+          <ul className="space-y-0.5">
+            {s.grid.map((c, i) => {
+              const r = comboResult(c);
+              return <li key={i}><b className="text-[var(--text)]">{comboLabel(c, s)}</b> <span className={`font-semibold ${SCENARIO_TONE[r.tone]}`}>→ {r.text}</span></li>;
+            })}
+          </ul>
+        </div>
+      ) : null}
+      <div>
+        <b className="text-[var(--text)]">Best finish: {s.bestRank <= 5 ? `seed #${s.bestRank}` : 'wild card (PF)'}.</b>{' '}
+        Win {s.weeksLeft > 1 ? 'every remaining game' : 'your games'}
+        {s.bestNeeded.length > 0 && <>, and: {s.bestNeeded.map((g, i) => <span key={i}>{i > 0 && '; '}{gameName(g)}</span>)}</>}.
+      </div>
+      <div>
+        <b className="text-[var(--text)]">Worst finish: {s.worstRank <= 5 ? `seed #${s.worstRank}` : 'out of the top 5'}.</b>{' '}
+        {s.worstRank <= 5 ? 'Even if you lose' : 'If you lose'} {s.weeksLeft > 1 ? 'every remaining game' : 'your games'}
+        {s.worstNeeded.length > 0 && <>, and: {s.worstNeeded.map((g, i) => <span key={i}>{i > 0 && '; '}{gameName(g)}</span>)}</>}.
+      </div>
+      <div className="text-[11px] text-[var(--muted)]">Seeds are by <Abbr term="LP" />. Ties are broken by <Abbr term="PF" />, so best assumes every tie goes your way and worst assumes none do. Seed 6 is a <Abbr term="PF" /> wild card, which can't be locked in on <Abbr term="LP" /> alone.</div>
+    </li>
+  );
+
   return (
     <div className="bg-[var(--surface)] border border-[var(--border)] rounded-xl shadow-sm overflow-hidden">
       <CardHeader title={<><span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${CONF_STYLES[conf].badge}`}>{conf}</span>Playoff race</>} />
-      <div className="flex items-center gap-2 border-b border-[var(--border)]/60 px-3 py-1 text-[11px] font-semibold uppercase text-[var(--muted)] sm:px-4">
-        <span className="flex-1">Seed · team</span>
-        <span className="hidden sm:block w-14 text-right"><Abbr term="LP" /></span>
-        <span className="hidden sm:block w-14 text-right"><Abbr term="PF" /></span>
-        <span className="grid grid-cols-[3.25rem_3.25rem] gap-1 text-right" title={PLAYOFF_ODDS_METHOD}><span>Playoffs</span><span>Bye</span></span>
+      <div className="flex items-center gap-2 border-b border-[var(--border)]/60 px-3 py-1 text-[11px] text-[var(--muted)] sm:px-4">
+        <span className="flex flex-1 items-center justify-start gap-2">
+          {head('seed', 'Seed', 'justify-start')}<span>·</span>{head('team', 'Team', 'justify-start')}
+        </span>
+        <span className="hidden sm:block w-14 text-right">{head('lp', 'LP', 'w-full')}</span>
+        <span className="hidden sm:block w-14 text-right">{head('pf', 'PF', 'w-full')}</span>
+        <span className="hidden sm:block w-11 text-right">{head('best', 'Best', 'w-full', 'Best seed still possible')}</span>
+        <span className="hidden sm:block w-11 text-right">{head('worst', 'Worst', 'w-full', 'Worst seed still possible')}</span>
+        <span className="grid grid-cols-[3.25rem_3.25rem] gap-1 text-right" title={PLAYOFF_ODDS_METHOD}>{head('playoffPct', 'Playoffs', 'w-full')}{head('byePct', 'Bye', 'w-full')}</span>
       </div>
       <ol>
-        {seeds.map(team => {
+        {shown.map(team => {
           const row = byManager.get(team.manager) || team;
+          const s = sc[team.manager];
+          const summary = summarizeScenario(s);
           const clinched = row.playoffPct >= 100;
           const byeClinched = row.byePct >= 100;
           const rowNotes = notes.get(team.manager) || [];
+          const isOpen = openTeam === team.manager;
           return (
             <React.Fragment key={team.manager}>
               <li className="flex min-h-[3.25rem] items-center gap-2 border-b border-[var(--border)]/60 px-3 py-1 text-sm sm:px-4">
@@ -465,22 +559,32 @@ function PlayoffRace({ rows, conf, latestCompletedWeek }) {
                     </span>
                     <span className="block text-[11px] tabular-nums text-[var(--muted)] sm:hidden">
                       {row.totalPts.toFixed(1)} <Abbr term="LP" /> · {row.pf.toFixed(1)} <Abbr term="PF" />
+                      {s && <> · {bestLabel(s.bestRank)} best, {worstLabel(s.worstRank)} worst</>}
                     </span>
                     {rowNotes.length > 0 && (
                       <span className="block text-[11px] font-bold leading-snug">
                         {rowNotes.map((n, i) => <span key={i} className={n.tone}>{i > 0 ? ' · ' : ''}{n.text}</span>)}
                       </span>
                     )}
+                    {summary && (
+                      <button type="button" aria-expanded={isOpen} onClick={() => setOpenTeam(isOpen ? null : team.manager)}
+                        className={`mt-0.5 block text-left text-[11px] font-bold leading-snug hover:underline ${SCENARIO_TONE[summary.tone]}`}>
+                        {summary.text} <span className="font-normal text-[var(--muted)]">· {isOpen ? 'hide path' : 'see path'} {isOpen ? '▴' : '▾'}</span>
+                      </button>
+                    )}
                   </span>
                 </span>
                 <span className={stat}>{row.totalPts.toFixed(1)}</span>
                 <span className={stat}>{row.pf.toFixed(1)}</span>
+                <span className={`${range} text-[var(--text2)]`}>{bestLabel(s?.bestRank)}</span>
+                <span className={`${range} text-[var(--text2)]`}>{worstLabel(s?.worstRank)}</span>
                 <span className="shrink-0 grid grid-cols-[3.25rem_3.25rem] gap-1 text-right tabular-nums" title={PLAYOFF_ODDS_METHOD}>
                   <span className={`font-extrabold ${playoffPulse(row.playoffPct).color}`}>{formatPlayoffPct(row.playoffPct)}</span>
                   <span className="font-semibold text-[var(--text2)]">{formatPlayoffPct(row.byePct)}</span>
                 </span>
               </li>
-              {team.seed === 6 && (
+              {isOpen && s && detail(team, s)}
+              {bySeed && team.seed === 6 && (
                 <li className="flex items-center gap-2 border-b border-[var(--border)]/60 bg-[var(--surface2)] px-3 py-1 text-[11px] font-bold uppercase tracking-wide text-[var(--muted)] sm:px-4" aria-label="Playoff cut line">
                   <span className="h-0.5 flex-1 bg-[var(--border2)]" />Cut line<span className="h-0.5 flex-1 bg-[var(--border2)]" />
                 </li>
@@ -489,52 +593,6 @@ function PlayoffRace({ rows, conf, latestCompletedWeek }) {
           );
         })}
       </ol>
-    </div>
-  );
-}
-
-// "Win & In": who clinches a playoff spot or bye with next week's wins (exact math, see
-// computeWinAndIn). Says which game(s) must be won: the in-conference game, the cross-conference
-// game, or both. Shows an honest empty state when nobody can clinch yet.
-function WinAndIn({ teams, week }) {
-  const otherConf = conf => (conf === 'AFC' ? 'NFC' : 'AFC');
-  if (teams.length === 0) {
-    return (
-      <div className="flex min-h-[3rem] flex-wrap items-baseline gap-x-2 gap-y-0.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2.5 text-sm text-[var(--text2)] shadow-sm sm:px-4">
-        <b className="font-display text-base font-extrabold text-[var(--text)]">Win &amp; In</b>
-        <span className="text-xs font-semibold text-[var(--muted)]">Week {week}</span>
-        <span>Nobody can clinch with a win yet. The race is still wide open.</span>
-      </div>
-    );
-  }
-  return (
-    <div className="bg-[var(--surface)] border border-[var(--live)]/50 rounded-xl shadow-sm overflow-hidden">
-      <CardHeader title="Win &amp; In" meta={`Week ${week} · win and it's locked`} />
-      <ul className="px-3 sm:px-4 grid grid-cols-1 lg:grid-cols-2 lg:gap-x-8">
-          {teams.map(t => {
-            const needIntra = t.needs !== 'cross';
-            const needCross = t.needs !== 'intra' && t.crossOpponent;
-            return (
-              <li key={`${t.conf}:${t.manager}`} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-[var(--border)]/60 py-2 text-sm last:border-b-0">
-                <span className="min-w-0">
-                  <span className="flex items-center gap-2">
-                    <span className={`text-[11px] font-bold px-1.5 py-0.5 rounded-full ${CONF_STYLES[t.conf].badge}`}>{t.conf}</span>
-                    <TeamName manager={t.manager} conf={t.conf} className="font-semibold" />
-                  </span>
-                  <span className="mt-0.5 block text-[11px] text-[var(--text2)]">
-                    {needIntra && <>Beat <b>{t.conf}</b> opponent <TeamName manager={t.opponent} conf={t.conf} showLogo={false} className="inline font-semibold" /></>}
-                    {needIntra && needCross && ' and '}
-                    {needCross && <>Beat <b>{otherConf(t.conf)}</b> opponent <TeamName manager={t.crossOpponent} conf={otherConf(t.conf)} showLogo={false} className="inline font-semibold" /></>}
-                    <span className="text-[var(--muted)]">
-                      {t.needs === 'intra' ? ' · cross game not needed' : t.needs === 'cross' ? ' · in-conference game not needed' : t.crossOpponent ? ' · need both' : ''}
-                    </span>
-                  </span>
-                </span>
-                <span className="text-xs font-extrabold text-[var(--pos)]">{t.bye ? 'Clinches a bye' : 'Clinches a playoff spot'}</span>
-              </li>
-            );
-          })}
-      </ul>
     </div>
   );
 }
@@ -1175,10 +1233,23 @@ export default function App() {
 
   // Sleeper's own current-week signal: it only advances once a week's games are fully done, so
   // (week - 1) is the latest FULLY COMPLETED week -- the freeze point for standings/records/odds.
-  const [nflState, setNflState] = useState({ week: 1, seasonType: null });
+  const [rawNflState, setNflState] = useState({ week: 1, seasonType: null });
+  // The real NFL schedule, refreshed every few minutes so the week can roll over the moment the last
+  // game ends (Monday night) instead of waiting for Sleeper to advance its week on Tuesday.
+  const [nflSchedule, setNflSchedule] = useState({ byTeamWeek: {}, games: [] });
+  useEffect(() => {
+    let cancelled = false;
+    const refresh = () => fetchNflSchedule(SEASON_YEAR).then(res => { if (!cancelled) setNflSchedule(res); });
+    refresh();
+    const timer = setInterval(() => { if (!document.hidden) refresh(); }, 5 * 60 * 1000);
+    return () => { cancelled = true; clearInterval(timer); };
+  }, []);
+  const effectiveWeek = effectiveNflWeek(rawNflState.week, nflSchedule.games, LAST_WEEK);
+  const weekAdvancedEarly = effectiveWeek > (rawNflState.week || 1);
+  const nflState = useMemo(() => ({ ...rawNflState, week: effectiveWeek }), [rawNflState, effectiveWeek]);
   const latestCompletedWeek = Math.max(0, Math.min(SEASON_WEEKS, (nflState.week || 1) - 1));
   const currentSleeperWeek = sleeperCurrentWeek(nflState.week, LAST_WEEK);
-  const defaultSelectedWeek = defaultBrowseWeek(nflState.week, LAST_WEEK);
+  const defaultSelectedWeek = defaultBrowseWeek(nflState.week, LAST_WEEK, new Date(), weekAdvancedEarly);
   const isPlayoffWeek = selectedWeek > SEASON_WEEKS;
 
   // The weekly pages are actions, not just tab labels: they reset to the useful default
@@ -1209,8 +1280,8 @@ export default function App() {
   useEffect(() => {
     if (didSetInitialWeek.current || !hasLoadedOnce || !nflState.week) return;
     didSetInitialWeek.current = true;
-    setSelectedWeek(defaultBrowseWeek(nflState.week, LAST_WEEK));
-  }, [nflState.week, hasLoadedOnce]);
+    setSelectedWeek(defaultBrowseWeek(nflState.week, LAST_WEEK, new Date(), weekAdvancedEarly));
+  }, [nflState.week, hasLoadedOnce, weekAdvancedEarly]);
   // Only Scoreboard and Match have playoff weeks; every other page that shares the week stays in the regular season.
   useEffect(() => {
     if (selectedWeek > SEASON_WEEKS && activeTab !== 'matchups' && activeTab !== 'currentWeek') setSelectedWeek(SEASON_WEEKS);
@@ -1245,12 +1316,12 @@ export default function App() {
   useEffect(() => {
     if (Object.keys(afcData.rosterIdMap).length === 0) return;
     fetchFullSeasonData(afcLeagueId, afcData.rosterIdMap, SEASON_WEEKS).then(setAfcSeason);
-  }, [afcLeagueId, afcData.rosterIdMap]);
+  }, [afcLeagueId, afcData.rosterIdMap, effectiveWeek]);
 
   useEffect(() => {
     if (Object.keys(nfcData.rosterIdMap).length === 0) return;
     fetchFullSeasonData(nfcLeagueId, nfcData.rosterIdMap, SEASON_WEEKS).then(setNfcSeason);
-  }, [nfcLeagueId, nfcData.rosterIdMap]);
+  }, [nfcLeagueId, nfcData.rosterIdMap, effectiveWeek]);
 
   // LENZONE's custom standings decide the playoff field, then the commissioners manually enter
   // those pairings in Sleeper. While the bracket view is open inside Standings, pull Weeks 15-17 so it becomes a
@@ -1381,10 +1452,6 @@ export default function App() {
     fetchSeasonStats(SEASON_YEAR, latestCompletedWeek, scoredKeySig.split(',')).then(byWeek => { if (!cancelled) setSeasonStats({ throughWeek: latestCompletedWeek, byWeek, keySig: scoredKeySig }); });
     return () => { cancelled = true; };
   }, [activeTab, latestCompletedWeek, seasonStats.throughWeek, seasonStats.keySig, scoredKeySig]);
-  const [nflSchedule, setNflSchedule] = useState({ byTeamWeek: {}, games: [] });
-  useEffect(() => {
-    fetchNflSchedule(SEASON_YEAR).then(setNflSchedule);
-  }, []);
 
   // Real kickoff time + live status/clock for the currently viewed week, from ESPN's public
   // scoreboard (Sleeper's own schedule feed has no game clock). During games, refresh it on the
@@ -1702,14 +1769,13 @@ export default function App() {
     };
   }, [afcData, nfcData, afcSeason, nfcSeason, schedule, latestCompletedWeek, afcTransactions, nfcTransactions, hasStandingsData, afcManagers, nfcManagers]);
 
-  // Playoffs page "Win & In": who clinches by winning both games next week (exact, no simulation).
-  const winAndIn = useMemo(() => {
-    if (!hasStandingsData || latestCompletedWeek >= SEASON_WEEKS) return [];
-    const next = latestCompletedWeek + 1;
-    return [
-      ...computeWinAndIn(nfcStandings, nfcSeason.scheduleByWeek, schedule, next, SEASON_WEEKS),
-      ...computeWinAndIn(afcStandings, afcSeason.scheduleByWeek, schedule, next, SEASON_WEEKS)
-    ];
+  // Playoffs page: exact best/worst seed and the results that decide it, per conference.
+  const playoffScenarios = useMemo(() => {
+    if (!hasStandingsData || latestCompletedWeek >= SEASON_WEEKS) return { AFC: null, NFC: null };
+    return {
+      AFC: computePlayoffScenarios(afcStandings, afcSeason.scheduleByWeek, schedule, latestCompletedWeek, SEASON_WEEKS),
+      NFC: computePlayoffScenarios(nfcStandings, nfcSeason.scheduleByWeek, schedule, latestCompletedWeek, SEASON_WEEKS)
+    };
   }, [hasStandingsData, latestCompletedWeek, afcStandings, nfcStandings, afcSeason, nfcSeason, schedule]);
 
   // Playoffs page "Who to Root For": one seeded simulation, only run while that tab is open.
@@ -2120,6 +2186,12 @@ export default function App() {
         />
       )}
 
+      {activeTab !== "home" && (weekAdvancedEarly || ([2, 3].includes(new Date().getDay()) && rawNflState.seasonType === 'regular')) && latestCompletedWeek >= 1 && (
+        <div className="max-w-7xl mx-auto mb-6 rounded-xl border border-[var(--live)]/40 bg-[var(--live)]/10 px-4 py-2.5 text-xs text-[var(--text2)]">
+          <b className="text-[var(--text)]">Week {latestCompletedWeek} is final.</b> Standings and odds are updated, but scores can shift slightly until the NFL stat corrections post (usually by Wednesday).
+        </div>
+      )}
+
       {loadError && activeTab !== "home" && (
         <div role="alert" className="max-w-7xl mx-auto mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--neg)]/40 bg-[var(--neg)]/10 px-4 py-3 text-sm">
           <span className="font-semibold text-[var(--text)]">
@@ -2292,11 +2364,10 @@ export default function App() {
                   currentWeek={nflState.week || 1} latestCompletedWeek={latestCompletedWeek}
                 >
                   <div className="space-y-6">
-                    {latestCompletedWeek < SEASON_WEEKS && <WinAndIn teams={winAndIn} week={latestCompletedWeek + 1} />}
-                    <p className="-mt-3 text-xs text-[var(--muted)]">Seeds 1–5 go to the most <Abbr term="LP" />; seed 6 is the wild card, the most <Abbr term="PF" /> outside the top 5. Notes under a team show its gap to those spots.</p>
+                    <p className="-mt-3 text-xs text-[var(--muted)]">Seeds 1–5 go to the most <Abbr term="LP" />; seed 6 is the wild card, the most <Abbr term="PF" /> outside the top 5. Notes under a team show its gap to those spots. Tap a team’s “see path” line to see which results get it in, and at what seed. Click any column to sort.</p>
                     <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
-                      <PlayoffRace rows={nfcStandings} conf="NFC" latestCompletedWeek={latestCompletedWeek} />
-                      <PlayoffRace rows={afcStandings} conf="AFC" latestCompletedWeek={latestCompletedWeek} />
+                      <PlayoffRace rows={nfcStandings} conf="NFC" latestCompletedWeek={latestCompletedWeek} scenarios={playoffScenarios.NFC} />
+                      <PlayoffRace rows={afcStandings} conf="AFC" latestCompletedWeek={latestCompletedWeek} scenarios={playoffScenarios.AFC} />
                     </div>
                     {rootingGuide && (
                       <WhoToRootFor

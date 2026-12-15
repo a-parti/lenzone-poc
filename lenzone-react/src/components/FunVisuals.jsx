@@ -289,7 +289,7 @@ export function MeterScale({ stops, cols = 'sm:grid-cols-[minmax(0,13rem)_1fr_mi
 
 // A diverging meter: bars grow right from the centre line for positive values, left for negative,
 // split into a positive and a negative group. Used by Luck, Boom/Bust and Fleece.
-function DivergingMeterBody({ items, posLabel, negLabel, digits = 1, unit, emptyText }) {
+export function DivergingMeterBody({ items, posLabel, negLabel, digits = 1, unit, emptyText }) {
   const { openRoster } = useRosterModal();
   if (!items.length) return <p className="py-6 text-center text-sm text-[var(--muted)]">{emptyText}</p>;
   const maxAbs = Math.max(0.5, ...items.map(i => Math.abs(i.value)));

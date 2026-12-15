@@ -54,6 +54,7 @@ import { buildConferenceColorMap, buildConferenceHexColorMap, getDraftSlotMap } 
 const GraphsTab = lazy(() => import('./components/GraphsTab'));
 const WeekHighlights = lazy(() => import('./components/GraphsTab').then(m => ({ default: m.WeekHighlights })));
 const MySeasonTab = lazy(() => import('./components/MySeasonTab'));
+const SeasonSummaryTab = lazy(() => import('./components/SeasonSummaryTab'));
 const BroadcastGraphs = lazy(() => import('./components/BroadcastGraphs'));
 import { getRealName } from './lib/realNames';
 import { scoringFieldFor, computeRosterProjection, computeBlendedRosterScore, buildOwnerMap, buildAcquisitionHistory, computeMoveCounts, playerLabel, projectedPoints, computeCustomProjectedPoints, computeWaiverWireMvp, computePlayerHighlights } from './lib/players';
@@ -281,7 +282,7 @@ const badgeText = (b, n) => `${b.name}${n > 1 ? ` ×${n}` : ''}: ${b.rule}`;
 // Tapping a badge (phones have no hover) shows its explanation right under the row of badges.
 // `inline` sits the badges next to the team name (the parent must be `flex flex-wrap`): at most `max`
 // show, then a "+n" button reveals the rest; a tapped badge's explanation wraps onto its own line.
-function PrizeBadges({ prizes, className = '', inline = false, max = 3 }) {
+function PrizeBadges({ prizes, className = '', inline = false, max = 3, aligned = false }) {
   const [open, setOpen] = useState(null);
   const [all, setAll] = useState(false);
   const shown = prizes ? PRIZE_BADGES.filter(b => prizes[b.key] > 0) : [];
@@ -290,7 +291,7 @@ function PrizeBadges({ prizes, className = '', inline = false, max = 3 }) {
   const visible = inline && !all ? shown.slice(0, max) : shown;
   const hidden = shown.length - visible.length;
   const list = (
-      <span className="inline-flex flex-wrap items-center gap-x-1.5 text-[11px] leading-tight text-[var(--text2)]">
+      <span className={`inline-flex items-center gap-x-1.5 text-[11px] leading-tight text-[var(--text2)] ${aligned ? 'flex-nowrap justify-start w-[6.5rem]' : 'flex-wrap'}`}>
         {visible.map(b => (
           <button key={b.key} type="button" title={badgeText(b, prizes[b.key])} aria-label={badgeText(b, prizes[b.key])}
             aria-expanded={open === b.key}
@@ -957,7 +958,7 @@ function StandingsTable({ conf, rows: standingRows, afcData, nfcData, latestComp
               const seedTag = postseason ? (SEED_TAG[postseason.status] || SEED_TAG.TOILET_BOWL) : null;
               const seedLabel = postseason ? `#${postseason.seed} ${postseason.status === 'TOILET_BOWL' || !SEED_PILL[postseason.status] ? toiletLabel() : SEED_PILL[postseason.status].label}` : undefined;
               return (
-              <tr key={item.manager} className={`hover:bg-[var(--surface2)]/50 transition-colors duration-150 ${item.manager === myTeam ? 'bg-[var(--accent)]/10' : ''} ${postseason?.seed <= playoffSpots() ? 'standings-playoff-team' : ''}`}>
+              <tr key={item.manager} data-my-team={item.manager === myTeam ? 'true' : undefined} className={`hover:bg-[var(--surface2)]/50 transition-colors duration-150 ${item.manager === myTeam ? 'bg-[var(--accent)]/10' : ''} ${postseason?.seed <= playoffSpots() ? 'standings-playoff-team' : ''}`}>
                 <td className="relative !pl-4 !pr-1 w-14 font-bold text-[var(--text2)]" title={seedLabel}>
                   {seedTag && <span aria-hidden="true" className={`absolute inset-y-1 left-0 w-1 rounded-r ${seedTag.bar}`} />}
                   <div className="leading-tight">{item.rank}</div>
@@ -966,7 +967,7 @@ function StandingsTable({ conf, rows: standingRows, afcData, nfcData, latestComp
                 <td className="py-2 px-2">
                   <div className="flex items-center gap-x-2 min-w-0">
                     <TeamName manager={item.manager} conf={item.conf} highlightMe={false} className={`min-w-0 ${item.manager === myTeam ? 'font-extrabold' : 'font-semibold'}`} />
-                    <span className="ml-auto shrink-0"><PrizeBadges inline prizes={prizeBadges?.[`${item.conf}:${item.manager}`]} /></span>
+                    <span className="ml-auto shrink-0"><PrizeBadges inline aligned prizes={prizeBadges?.[`${item.conf}:${item.manager}`]} /></span>
                   </div>
                   {other && <div className="text-[11px] font-normal leading-tight text-[var(--muted)]">{other}</div>}
                 </td>
@@ -1008,7 +1009,7 @@ function StandingsTable({ conf, rows: standingRows, afcData, nfcData, latestComp
           const postseason = postseasonByManager.get(item.manager);
           const style = styleFor(item);
           return (
-          <div key={item.manager} className={`${MOBILE_STANDINGS_GRID} py-2 border-l-2 ${style.border} ${item.manager === myTeam ? 'bg-[var(--accent)]/10' : ''} ${postseason?.seed <= playoffSpots() ? 'standings-playoff-team' : ''}`}
+          <div key={item.manager} data-my-team={item.manager === myTeam ? 'true' : undefined} className={`${MOBILE_STANDINGS_GRID} py-2 border-l-2 ${style.border} ${item.manager === myTeam ? 'bg-[var(--accent)]/10' : ''} ${postseason?.seed <= playoffSpots() ? 'standings-playoff-team' : ''}`}
             title={postseason ? `#${postseason.seed} seed today` : undefined}>
             <span className="font-bold text-[var(--text2)] tabular-nums">{item.rank}</span>
             <div className="min-w-0">
@@ -1195,7 +1196,7 @@ function mergeMatchupWeek(previous, week, pairs) {
   };
 }
 
-const VALID_TABS = new Set(["currentWeek", "standings", "matchups", "stats", "playoffs", "myseason", "players", "teams", "charter"]);
+const VALID_TABS = new Set(["currentWeek", "standings", "matchups", "stats", "playoffs", "myseason", "summary", "players", "teams", "charter"]);
 // Old bookmarked hashes keep landing somewhere sensible after the navigation consolidation.
 const LEGACY_TAB_PARENTS = {
   // The old "who are you?" landing page is gone; the header picker replaced it.
@@ -2326,6 +2327,7 @@ export default function App() {
     { id: "standings", label: "League", shortLabel: "League", icon: Trophy, keywords: "standings table odds scoreboard matchups rosters activity draft" },
     { id: "currentWeek", label: "Match", shortLabel: "Match", icon: Calendar, keywords: "my week matchup" },
     { id: "playoffs", label: "Playoffs", shortLabel: "Playoffs", icon: GitBranch },
+    { id: "summary", label: "Season Summary", shortLabel: "Summary", icon: ChartColumn, keywords: "season summary graphs charts luck close games bench rank race draft moves" },
     { id: "myseason", label: "My Season", shortLabel: "My Season", icon: Sparkles, keywords: "season review wrapped stats highlights" },
     ...(isAdmin ? [{ id: "teams", label: "MS Teams Broadcast", shortLabel: "Broadcast", icon: Megaphone }] : [])
   ];
@@ -2698,6 +2700,19 @@ export default function App() {
               </>
             )}
           </div>
+        )}
+
+        {/* TAB: SEASON SUMMARY -- six league-wide season graphs. */}
+        {activeTab === "summary" && (
+          <Suspense fallback={<SkeletonRows rows={5} />}>
+            <SeasonSummaryTab
+              standings={[...afcStandings, ...nfcStandings].map(r => ({ ...r, draft: draftSlotByTeam.get(`${r.conf}:${r.manager}`) ?? null }))}
+              afcSeason={afcSeason} nfcSeason={nfcSeason} schedule={schedule}
+              afcManagers={afcManagers} nfcManagers={nfcManagers}
+              latestCompletedWeek={latestCompletedWeek} benchByWeek={funBenchByWeek}
+              standingsHistory={standingsHistory} highlight={resolvedMyTeamManager}
+            />
+          </Suspense>
         )}
 
         {/* TAB: MY SEASON -- one team's season so far: highlights, quick hits, week-by-week detail. */}

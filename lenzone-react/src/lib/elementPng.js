@@ -197,6 +197,13 @@ export async function elementToPngCanvas(element, theme = 'dark', { padding = 28
   clone.style.width = `${sourceWidth}px`;
   clone.style.maxWidth = 'none';
   clone.querySelectorAll('[data-export-ignore="true"]').forEach(node => node.remove());
+  // "My team" highlighting is personal to whoever is viewing; shared images show a neutral row.
+  clone.querySelectorAll('[data-my-team="true"]').forEach(row => {
+    row.classList.remove('bg-[var(--accent)]/10');
+    row.querySelectorAll('.font-extrabold').forEach(el => {
+      if (el.tagName !== 'SPAN' || !/tabular-nums/.test(el.className)) { el.classList.remove('font-extrabold'); el.classList.add('font-semibold'); }
+    });
+  });
   // Show the whole thing: no scroll containers/clipping, and no lazy images (an off-screen lazy
   // <img> never loads, which leaves its logo blank in the export).
   clone.querySelectorAll('img[loading]').forEach(img => img.setAttribute('loading', 'eager'));

@@ -11,5 +11,7 @@ export const COMMISSIONER_AWARDS = [
   { id: 'aipics', emoji: '🤖', title: 'AI Picture Champion', blurb: 'Most AI-generated pictures posted.',
     owner: 'AFC:1268671474101649408', winnerName: 'Kenny' },
   { id: 'afk', emoji: '😴', title: 'Most AFK', blurb: 'Last seen somewhere else entirely.',
-    owner: 'NFC:1268635156139229184', winnerName: 'David C.' }
+    owner: 'NFC:1268635156139229184', winnerName: 'David C.' },
+  { id: 'teamname', emoji: '✍️', title: 'Best Team Name', blurb: 'The best name in the league.',
+    owner: 'AFC:1266918079959416832', winnerName: 'Grant' }
 ];

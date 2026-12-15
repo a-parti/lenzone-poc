@@ -289,7 +289,7 @@ export function MeterScale({ stops, cols = 'sm:grid-cols-[minmax(0,13rem)_1fr_mi
 
 // A diverging meter: bars grow right from the centre line for positive values, left for negative,
 // split into a positive and a negative group. Used by Luck, Boom/Bust and Fleece.
-export function DivergingMeterBody({ items, posLabel, negLabel, digits = 1, unit, emptyText }) {
+export function DivergingMeterBody({ items, posLabel, negLabel, digits = 1, unit, emptyText, highlight = null }) {
   const { openRoster } = useRosterModal();
   if (!items.length) return <p className="py-6 text-center text-sm text-[var(--muted)]">{emptyText}</p>;
   const maxAbs = Math.max(0.5, ...items.map(i => Math.abs(i.value)));
@@ -308,7 +308,8 @@ export function DivergingMeterBody({ items, posLabel, negLabel, digits = 1, unit
     const positive = i.value >= 0;
     return (
       <button key={i.manager} type="button" onClick={() => openRoster(i.manager, i.conf)}
-        className="w-full grid grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,13rem)_1fr_minmax(7.5rem,11rem)] items-center gap-x-3 gap-y-1 py-1.5 text-left hover:bg-[var(--surface2)]/60 px-1"
+        data-my-team={highlight && i.manager === highlight ? 'true' : undefined}
+        className={`w-full grid grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,13rem)_1fr_minmax(7.5rem,11rem)] items-center gap-x-3 gap-y-1 py-1.5 text-left hover:bg-[var(--surface2)]/60 px-1 ${highlight && i.manager === highlight ? 'bg-[var(--accent)]/10' : ''}`}
         title={i.title}>
         <span className="order-1 sm:order-none flex items-center gap-1.5 min-w-0">
           <TeamMiniLogo manager={i.manager} size={20} />

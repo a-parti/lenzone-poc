@@ -9,6 +9,7 @@ import TeamMiniLogo from './TeamMiniLogo';
 import PlayerNameButton from './PlayerNameButton';
 import { TeamPicker } from './shared';
 import { TradeCard } from './FunVisuals';
+import { PfPaScatter, CloseGames, DraftVsFinish, MovesVsFinish, closeGameRecords } from './SeasonSummaryTab';
 import { useNameDisplay } from '../context/NameDisplayContext';
 import Abbr from './Abbr';
 import ScrollCue from './ScrollCue';
@@ -715,7 +716,7 @@ function Collapsible({ id, title, summary, flush = false, children }) {
 
 // Slim sticky row of chips that scroll to each section. Scrolls sideways on a phone, with a fade
 // on the edge that has more.
-const JUMPS = [['overview', 'Overview'], ['graphs', 'Graphs'], ['players', 'Players'], ['draft', 'Draft'], ['moves', 'Moves']];
+const JUMPS = [['overview', 'Overview'], ['graphs', 'Graphs'], ['context', 'League context'], ['players', 'Players'], ['draft', 'Draft'], ['moves', 'Moves']];
 
 function Section({ id, title, hint, children }) {
   return (
@@ -1716,6 +1717,14 @@ export default function MySeasonTab({
   const who = useWhoLabel();
   const { mode: nameMode, displayName, managerName } = useNameDisplay();
   const conf = afcManagers.includes(team) ? 'AFC' : nfcManagers.includes(team) ? 'NFC' : null;
+  const closeRecords = useMemo(
+    () => closeGameRecords({ latestCompletedWeek, afcSeason, nfcSeason, schedule, afcManagers, nfcManagers }),
+    [latestCompletedWeek, afcSeason, nfcSeason, schedule, afcManagers, nfcManagers]
+  );
+  const standingsWithDraft = useMemo(
+    () => (standings || []).map(r => ({ ...r, draft: draftSlots?.get(`${r.conf}:${r.manager}`) ?? null })),
+    [standings, draftSlots]
+  );
   const report = useMemo(() => (conf ? buildSeasonReport({
     manager: team, conf, afcSeason, nfcSeason, schedule, afcManagers, nfcManagers, latestCompletedWeek,
     standings, luck, boomBust, seasonBoom, sitStart, waiver, fleece, prizes, benchByWeek, standingsHistory, playersDB, draft,
@@ -1957,6 +1966,15 @@ export default function MySeasonTab({
                     </details>
                   )} />
               )}
+            </div>
+          </Collapsible>
+
+          <Collapsible id="ms-context" title="League context" summary="Where your team sits among everyone: scoring, close games, the draft and roster moves. You're the larger dot or highlighted row.">
+            <div className="space-y-3">
+              <PfPaScatter rows={standings} highlight={team} />
+              <CloseGames records={closeRecords} highlight={team} />
+              <DraftVsFinish standings={standingsWithDraft} highlight={team} />
+              <MovesVsFinish standings={standings} highlight={team} />
             </div>
           </Collapsible>
 

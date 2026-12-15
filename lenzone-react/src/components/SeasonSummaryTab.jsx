@@ -89,7 +89,7 @@ export function closeGameRecords({ latestCompletedWeek, afcSeason, nfcSeason, sc
   }
   return Object.values(rec);
 }
-export function CloseGames({ records }) {
+export function CloseGames({ records, highlight = null }) {
   const { displayName } = useNameDisplay();
   const items = (records || []).map(r => ({
     manager: r.manager, conf: r.conf, value: r.wins - r.losses,
@@ -99,13 +99,13 @@ export function CloseGames({ records }) {
   return (
     <FunCard chartId="close-games" title="Close Games"
       subtitle={`Wins minus losses in games decided by under ${CLOSE_GAME_MARGIN} points. Counts both of a team's games each week. Right = wins the nail-biters, left = loses them.`}>
-      <DivergingMeterBody items={items} posLabel="Wins the close ones" negLabel="Loses the close ones" digits={0} unit="net" emptyText="No completed weeks yet." />
+      <DivergingMeterBody items={items} posLabel="Wins the close ones" negLabel="Loses the close ones" digits={0} unit="net" emptyText="No completed weeks yet." highlight={highlight} />
     </FunCard>
   );
 }
 
 // ---- 4. Points left on the bench ----------------------------------------------------------------
-export function BenchPoints({ benchByWeek, standings }) {
+export function BenchPoints({ benchByWeek, standings, highlight = null }) {
   const { displayName } = useNameDisplay();
   const items = useMemo(() => {
     const totals = {};
@@ -125,7 +125,7 @@ export function BenchPoints({ benchByWeek, standings }) {
   return (
     <FunCard chartId="bench-points" title="Points Left on the Bench"
       subtitle="Each week: the best lineup you could have set minus the lineup you did set, added up over the season. Bar = how you compare with the league average. Right = sharper lineups, left = more points wasted.">
-      <DivergingMeterBody items={items} posLabel="Sharper than average" negLabel="Left more on the bench" digits={0} unit="pts" emptyText="Waiting on player data." />
+      <DivergingMeterBody items={items} posLabel="Sharper than average" negLabel="Left more on the bench" digits={0} unit="pts" emptyText="Waiting on player data." highlight={highlight} />
     </FunCard>
   );
 }
@@ -141,7 +141,8 @@ function RankPanel({ conf, history, latestCompletedWeek, highlight }) {
   const x = (w) => L + ((w - 1) / Math.max(1, weeks - 1)) * (W - L - R);
   const y = (r) => T + (r - 1) * ((H - T - 16) / Math.max(1, n - 1));
   const final = (t) => t.pts[t.pts.length - 1].rank;
-  const active = hot ?? highlight;
+  // Only dim a panel when the highlighted team is actually in it.
+  const active = hot ?? (teams.some(t => t.manager === highlight) ? highlight : null);
   return (
     <div className="overflow-x-auto">
       <p className="mb-1 text-sm font-extrabold" style={{ color: confColor(conf) }}>{conf}</p>
@@ -268,8 +269,8 @@ export default function SeasonSummaryTab({ standings, afcSeason, nfcSeason, sche
       </div>
       <PfPaScatter rows={standings} highlight={highlight} />
       <RankRace history={standingsHistory} latestCompletedWeek={latestCompletedWeek} highlight={highlight} />
-      <CloseGames records={close} />
-      <BenchPoints benchByWeek={benchByWeek} standings={standings} />
+      <CloseGames records={close} highlight={highlight} />
+      <BenchPoints benchByWeek={benchByWeek} standings={standings} highlight={highlight} />
       <DraftVsFinish standings={standings} highlight={highlight} />
       <MovesVsFinish standings={standings} highlight={highlight} />
     </div>

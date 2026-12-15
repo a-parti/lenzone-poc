@@ -1234,8 +1234,8 @@ export default function App() {
   const singleLeague = !nfcLeagueId.trim();
   // Deep-linkable: the current tab lives in the URL hash (shareable/bookmarkable, and survives a
   // reload) rather than only in memory. A bare visit to the root URL (no hash at all) always opens
-  // Standings; Home (the team picker) is one tap away on the header logo.
-  const [activeTab, setActiveTabState] = useState(() => tabFromHash() || "standings");
+  // Playoffs; Home (the team picker) is one tap away on the header logo.
+  const [activeTab, setActiveTabState] = useState(() => tabFromHash() || "playoffs");
   // Standings, Scoreboard, Stats and Rosters & Moves are one scrolling League page; each keeps its
   // own link (#standings, #matchups, #stats, #players), which scrolls to that section.
   const isLeaguePage = LEAGUE_PAGES.some(([id]) => id === activeTab);

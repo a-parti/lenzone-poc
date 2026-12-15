@@ -17,7 +17,7 @@ const BASE_OVERALL_PRIZE = 150;
 
 // One scrolling page: bracket, race, Toilet Bowl, with a jump bar. A link's ?view= scrolls to its section.
 const VIEWS = ['bracket', 'race', 'toilet'];
-const JUMP_ITEMS = [['bracket', 'Bracket'], ['race', 'Race'], ['toilet', 'Toilet Bowl']];
+const JUMP_ITEMS = [['bracket', 'Bracket'], ['toilet', 'Toilet Bowl'], ['race', 'Race']];
 function viewFromHash() {
   const query = window.location.hash.slice(1).split('?')[1];
   const v = query ? new URLSearchParams(query).get('view') : null;
@@ -34,14 +34,16 @@ function seededTeams(standings) {
   return new Map(buildPostseasonSeeds(standings, standings[0]?.conf).map(team => [team.seed, team]));
 }
 
+// Each team is scored on its own points for the week, NOT by whether Sleeper's /matchups happens
+// to pair these two teams: manually entered playoff brackets live in Sleeper's bracket data, while
+// /matchups keeps the default schedule. `pairs` is the week's [[teamA, teamB], ...] list.
 function findSleeperMatchup(pairs, teamA, teamB) {
   if (!teamA?.manager || !teamB?.manager) return null;
-  const matchup = (pairs || []).find(([a, b]) => {
-    const managers = new Set([a.manager, b.manager]);
-    return managers.has(teamA.manager) && managers.has(teamB.manager);
-  });
-  if (!matchup) return null;
-  return Object.fromEntries(matchup.map(team => [team.manager, Number(team.points) || 0]));
+  const entries = (pairs || []).flat();
+  const a = entries.find(e => e.manager === teamA.manager);
+  const b = entries.find(e => e.manager === teamB.manager);
+  if (!a || !b) return null;
+  return { [teamA.manager]: Number(a.points) || 0, [teamB.manager]: Number(b.points) || 0 };
 }
 
 function resolveMatchup(teamA, teamB, week, postseasonByWeek, currentWeek, lowerAdvances = false) {
@@ -364,18 +366,18 @@ function OverallChampion({ nfc, afc, toilet, currentWeek, activeManager, onHover
 
 // One slim line under the winners bracket. Tapping it opens the wine-choices stepper right below it
 // (the champion prize grows $15 for every weekly high-score winner who picks wine over cash).
-function PrizeLine({ wineWeeks, knownWineChoices, onChange, overallPrize, weeklyCash }) {
+function PrizeLine({ wineWeeks, knownWineChoices, onChange, overallPrize, weeklyCash, isFinal }) {
   const [open, setOpen] = useState(false);
   return (
     <div className="wine-slim" data-export-ignore="true">
-      <button type="button" className="wine-line" aria-expanded={open} onClick={() => setOpen(o => !o)}>
+      <button type="button" className="wine-line" aria-expanded={open && !isFinal} onClick={() => !isFinal && setOpen(o => !o)}>
         <Wine className="w-4 h-4 shrink-0 text-[var(--accent)]" aria-hidden="true" />
         <span className="min-w-0 flex-1 text-left">
-          <b>Champion prize ${overallPrize}</b> · weekly high score: {wineWeeks} wine pick{wineWeeks === 1 ? '' : 's'} · <span className="text-[var(--accent)]">tap to adjust</span>
+          <b>Champion prize ${overallPrize}</b> · weekly high score: {wineWeeks} wine pick{wineWeeks === 1 ? '' : 's'} · {isFinal ? <span className="text-[var(--accent)]">final</span> : <span className="text-[var(--accent)]">tap to adjust</span>}
         </span>
         <ChevronDown className={`w-4 h-4 shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
       </button>
-      {open && (
+      {open && !isFinal && (
         <div className="wine-panel">
           <p>Weekly high score: ${WEEKLY_PRIZE} or wine, {WEEKLY_PRIZE_WEEKS} weeks. Each wine pick adds ${WEEKLY_PRIZE} to the champion prize.</p>
           <div className="wine-stepper" aria-label="Wine choices calculator">
@@ -586,13 +588,13 @@ export default function PlayoffsTab({ afcStandings, nfcStandings, afcPostseason,
       <div id="po-bracket" className={jump}>
         <BracketSection
           afc={winnersAfc} nfc={winnersNfc} {...bracketProps} overallPrize={overallPrize}
-          footer={<PrizeLine wineWeeks={wineWeeks} knownWineChoices={knownWineChoices} onChange={setWineWeeks} overallPrize={overallPrize} weeklyCash={weeklyCash} />}
+          footer={<PrizeLine wineWeeks={wineWeeks} knownWineChoices={knownWineChoices} onChange={setWineWeeks} overallPrize={overallPrize} weeklyCash={weeklyCash} isFinal={Object.keys(HIGH_SCORE_PRIZES).length >= WEEKLY_PRIZE_WEEKS} />}
         />
       </div>
-      <div id="po-race" className={jump}>{children}</div>
       <div id="po-toilet" className={jump}>
         <BracketSection toilet afc={toiletAfc} nfc={toiletNfc} {...bracketProps} />
       </div>
+      <div id="po-race" className={jump}>{children}</div>
     </div>
   );
 }

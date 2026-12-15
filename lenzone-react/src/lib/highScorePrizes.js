@@ -9,8 +9,8 @@
 // team even after a team rename; `choice` is either "cash" or "wine".
 //
 // Weeks 1-10 from the commissioner's prize sheet (2026-11-17), each winner cross-checked against
-// that week's actual top score across both Sleeper leagues. Weeks 11-12 added 2026-12-02: Kenny's
-// 135.76 (wk 11) and 164.94 (wk 12) were the top scores in both leagues; he chose $15 cash.
+// that week's actual top score across both Sleeper leagues. Weeks 11-14 are the final prize
+// distribution as provided by the commissioner (2026-12-15); not yet cross-checked against Sleeper.
 export const HIGH_SCORE_PRIZES = {
   1: { winner: "Melody", owner: "NFC:1395483927644213248", choice: "wine" },
   2: { winner: "Tim", owner: "AFC:1395939801512804352", choice: "wine" },
@@ -23,5 +23,7 @@ export const HIGH_SCORE_PRIZES = {
   9: { winner: "Kruti", owner: "NFC:1398519292193980416", choice: "wine" },
   10: { winner: "Kenny", owner: "AFC:1268671474101649408", choice: "cash" },
   11: { winner: "Kenny", owner: "AFC:1268671474101649408", choice: "cash" },
-  12: { winner: "Kenny", owner: "AFC:1268671474101649408", choice: "cash" }
+  12: { winner: "Kenny", owner: "AFC:1268671474101649408", choice: "cash" },
+  13: { winner: "Rob", owner: "AFC:1268691355266207744", choice: "wine" },
+  14: { winner: "Eric", owner: "NFC:740328652335677440", choice: "cash" }
 };

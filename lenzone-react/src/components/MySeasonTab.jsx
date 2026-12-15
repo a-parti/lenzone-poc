@@ -10,6 +10,8 @@ import PlayerNameButton from './PlayerNameButton';
 import { TeamPicker } from './shared';
 import { TradeCard } from './FunVisuals';
 import { PfPaScatter, CloseGames, DraftVsFinish, MovesVsFinish, closeGameRecords } from './SeasonSummaryTab';
+import { FunHighlights, YourAwards } from './MySeasonFun';
+import { computeAwards } from '../lib/seasonAwards';
 import { useNameDisplay } from '../context/NameDisplayContext';
 import Abbr from './Abbr';
 import ScrollCue from './ScrollCue';
@@ -55,7 +57,7 @@ const posTeam = (p) => [p.pos, p.team].filter(Boolean).join(' · ');
 // One container per object: CARD has its own padding; FRAME is the same box with no padding, for a
 // CardHeader on top and a BODY block (or a table) below.
 const CARD = 'rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 shadow-sm sm:p-4';
-const FRAME = 'overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)] shadow-sm';
+const FRAME = 'min-w-0 overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)] shadow-sm';
 const BODY = 'p-3 sm:p-4';
 const KICKER = 'text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--muted)]';
 const HINT = 'text-[11px] leading-snug text-[var(--muted)]';
@@ -199,11 +201,16 @@ function ThemLine({ label, text, gap, ahead, className = '' }) {
 // dashed line follows the hovered week), click to open that week's matchup, and a legend with counts.
 // ---------------------------------------------------------------------------------------------
 // `hint` becomes the muted text beside the title; keep it to a short line.
-function ChartCard({ title, hint, legend, action, children }) {
+function ChartCard({ title, hint, legend, action, readout, children }) {
   return (
     <div className={FRAME}>
       <CardHeader title={title} meta={hint}>{action}</CardHeader>
-      <div className={BODY}>
+      <div className={`${BODY} h-full`}>
+        {readout !== undefined && (
+          <div className="mb-1 flex min-h-[1.5rem] flex-wrap items-center gap-x-3 gap-y-0.5 rounded-md bg-[var(--surface2)]/60 px-2 py-1 text-xs font-semibold text-[var(--text)]" aria-live="polite">
+            {readout || <span className="font-medium text-[var(--muted)]">Hover a week for the numbers · tap it to open the matchup</span>}
+          </div>
+        )}
         {children}
         {legend && <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-[var(--text2)]">{legend}</div>}
       </div>
@@ -228,12 +235,23 @@ function useFitWidth(fallback = 760) {
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return undefined;
-    const read = () => { const n = Math.round(el.getBoundingClientRect().width); if (n > 0) setWidth(n); };
+    // Measure the box the svg sits in (content width of its parent), not the svg itself: the svg's
+    // own width follows its viewBox, so reading it can echo back a stale size after the layout settles.
+    const read = () => {
+      const parent = el.parentElement;
+      if (!parent) return;
+      const cs = window.getComputedStyle(parent);
+      const n = Math.round(parent.clientWidth - parseFloat(cs.paddingLeft || 0) - parseFloat(cs.paddingRight || 0));
+      if (n > 0) setWidth(prev => (prev === n ? prev : n));
+    };
     read();
-    if (typeof ResizeObserver === 'undefined') return undefined;
-    const ro = new ResizeObserver(read);
-    ro.observe(el);
-    return () => ro.disconnect();
+    // The page is still settling (grid columns, fonts) on the first frame, so read again shortly after.
+    const raf = requestAnimationFrame(read);
+    const t = setTimeout(read, 150);
+    window.addEventListener('resize', read);
+    let ro;
+    if (typeof ResizeObserver !== 'undefined' && el.parentElement) { ro = new ResizeObserver(read); ro.observe(el.parentElement); }
+    return () => { cancelAnimationFrame(raf); clearTimeout(t); window.removeEventListener('resize', read); ro?.disconnect(); };
   }, []);
   return [ref, width];
 }
@@ -250,7 +268,7 @@ function WeeklyScoresChart({ weeks, onPick, extra, cmp }) {
   const [svgRef, W] = useFitWidth(1100);
   const compact = W < COMPACT_W;
   const H = compact ? 250 : 320;
-  const PAD = compact ? { l: 34, r: 8, t: 22, b: 26 } : { l: 42, r: 100, t: 26, b: 28 };
+  const PAD = compact ? { l: 34, r: 8, t: 22, b: 26 } : { l: 42, r: 12, t: 26, b: 28 };
   const cs = (w) => (cmp ? cmp.weeks[w.week]?.score : null);
   const rawMax = Math.max(1, ...weeks.flatMap(w => [w.score, w.maxScore, w.projected, w.leagueMedian, cs(w)].filter(Number.isFinite)));
   const ticks = ticksBetween(0, rawMax);
@@ -267,6 +285,16 @@ function WeeklyScoresChart({ weeks, onPick, extra, cmp }) {
   return (
     <ChartCard
       title="Your score each week"
+      readout={hovered ? (
+        <>
+          <span className="font-black" style={{ color: CATEGORY[hovered.category].color }}>Week {hovered.week}: {hovered.score.toFixed(2)}</span>
+          <span>{ordinal(hovered.leagueRank)} of {hovered.leagueTeams}</span>
+          {Number.isFinite(hovered.maxScore) && <span>best possible {hovered.maxScore.toFixed(2)}</span>}
+          {Number.isFinite(hovered.projected) && <span>projected {hovered.projected.toFixed(2)}</span>}
+          <span>league median {hovered.leagueMedian.toFixed(1)}</span>
+          {Number.isFinite(cs(hovered)) && <span style={{ color: CMP }}>{cmp.name} {cs(hovered).toFixed(2)}</span>}
+        </>
+      ) : null}
       legend={(
         <>
           {Object.entries(CATEGORY).map(([k, c]) => <Swatch key={k} color={c.color} label={`${c.label} (${counts[k] || 0})`} />)}
@@ -279,6 +307,8 @@ function WeeklyScoresChart({ weeks, onPick, extra, cmp }) {
       )}
     >
       <svg ref={svgRef} viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label="Your score each week" style={{ fontFamily: DATA_FONT }} onMouseLeave={() => setHover(null)}>
+        <text x={PAD.l - 6} y={H - 9} textAnchor="end" fontSize="10" fontWeight="700" fill="var(--muted)">Week</text>
+        <text x={4} y={9} fontSize="10" fontWeight="700" fill="var(--muted)">Points scored</text>
         {ticks.map(t => (
           <g key={t}>
             <line x1={PAD.l} x2={W - PAD.r} y1={y(t)} y2={y(t)} stroke="var(--border)" strokeOpacity="0.35" />
@@ -288,11 +318,9 @@ function WeeklyScoresChart({ weeks, onPick, extra, cmp }) {
         {hovered && (
           <g pointerEvents="none">
             <line x1={PAD.l} x2={W - PAD.r} y1={y(hovered.score)} y2={y(hovered.score)} stroke={CATEGORY[hovered.category].color} strokeWidth="2" strokeDasharray="4 4" opacity="0.85" />
-            {!compact && <text x={W - PAD.r + 6} y={y(hovered.score)} dominantBaseline="middle" fontSize={CHART_FS} fontWeight="700" fill={CATEGORY[hovered.category].color}>Wk {hovered.week}: {hovered.score.toFixed(2)}</text>}
             {Number.isFinite(cs(hovered)) && (
               <>
                 <line x1={PAD.l} x2={W - PAD.r} y1={y(cs(hovered))} y2={y(cs(hovered))} stroke={CMP} strokeWidth="2" strokeDasharray="4 4" opacity="0.85" />
-                {!compact && <text x={W - PAD.r + 6} y={y(cs(hovered)) + (Math.abs(y(cs(hovered)) - y(hovered.score)) < 14 ? (cs(hovered) > hovered.score ? -14 : 14) : 0)} dominantBaseline="middle" fontSize={CHART_FS} fontWeight="700" fill={CMP}>{cmp.short}: {cs(hovered).toFixed(2)}</text>}
               </>
             )}
           </g>
@@ -348,6 +376,8 @@ function ScoringRankStrip({ weeks, W, PAD, slot, hover, setHover, onPick, cmp })
     <div className="mt-1 border-t border-[var(--border)] pt-2">
       <div className={KICKER}>Scoring rank, 1 = top of {teams} <span className="font-medium normal-case tracking-normal">that week</span>{cmpWeeks.length > 0 && <span className="ml-2 font-bold normal-case tracking-normal" style={{ color: CMP }}><CmpDot />{cmp.name}</span>}</div>
       <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label="Your scoring rank each week" style={{ fontFamily: DATA_FONT }} onMouseLeave={() => setHover(null)}>
+        <text x={PAD.l - 6} y={H - 9} textAnchor="end" fontSize="10" fontWeight="700" fill="var(--muted)">Week</text>
+        <text x={4} y={9} fontSize="10" fontWeight="700" fill="var(--muted)">Rank (1 = best)</text>
         {grid.map(r => (
           <g key={r}>
             <line x1={PAD.l} x2={W - PAD.r} y1={y(r)} y2={y(r)} stroke="var(--border)" strokeOpacity="0.35" />
@@ -382,7 +412,7 @@ function RankChart({ title, hint, ranks, teams, zones, onPick, action, cmpRanks,
   const [svgRef, W] = useFitWidth(760);
   const compact = W < COMPACT_W;
   const H = compact ? 210 : 230;
-  const PAD = compact ? { l: 30, r: 10, t: 14, b: 26 } : { l: 34, r: 96, t: 14, b: 26 };
+  const PAD = compact ? { l: 30, r: 10, t: 14, b: 26 } : { l: 34, r: 12, t: 14, b: 26 };
   const cr = (i) => (cmpRanks && Number.isFinite(cmpRanks[i]) ? cmpRanks[i] : null);
   const x = (i) => PAD.l + ((W - PAD.l - PAD.r) * (ranks.length === 1 ? 0.5 : i / (ranks.length - 1)));
   const y = (r) => PAD.t + (H - PAD.t - PAD.b) * ((r - 1) / (teams - 1));
@@ -393,6 +423,12 @@ function RankChart({ title, hint, ranks, teams, zones, onPick, action, cmpRanks,
   return (
     <ChartCard
       title={title} hint={hint} action={action}
+      readout={hovered ? (
+        <>
+          <span className="font-black text-[var(--accent)]">After Week {hovered.week}: {ordinal(hovered.rank)}{zones ? ' in the conference' : ` of ${teams}`}</span>
+          {cr(hover) != null && <span style={{ color: CMP }}>{cmpShort || cmpName} {ordinal(cr(hover))}</span>}
+        </>
+      ) : null}
       legend={zones || cmpRanks ? (
         <>
           {zones && <Swatch color="var(--pos)" label={`Playoff spots (top ${L})`} />}
@@ -402,6 +438,8 @@ function RankChart({ title, hint, ranks, teams, zones, onPick, action, cmpRanks,
       ) : null}
     >
       <svg ref={svgRef} viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label={title} style={{ fontFamily: DATA_FONT }} onMouseLeave={() => setHover(null)}>
+        <text x={PAD.l - 6} y={H - 9} textAnchor="end" fontSize="10" fontWeight="700" fill="var(--muted)">Week</text>
+        <text x={4} y={9} fontSize="10" fontWeight="700" fill="var(--muted)">{zones ? "Conference rank (1 = best)" : "Overall rank (1 = best)"}</text>
         {zones && <rect x={PAD.l} y={y(1) - 6} width={W - PAD.l - PAD.r} height={y(L) - y(1) + 12} fill="var(--pos)" fillOpacity="0.08" />}
         {gridRanks.map(r => (
           <g key={r}>
@@ -412,11 +450,9 @@ function RankChart({ title, hint, ranks, teams, zones, onPick, action, cmpRanks,
         {hovered && (
           <g pointerEvents="none">
             <line x1={PAD.l} x2={W - PAD.r} y1={y(hovered.rank)} y2={y(hovered.rank)} stroke="var(--accent)" strokeWidth="2" strokeDasharray="4 4" opacity="0.85" />
-            {!compact && <text x={W - PAD.r + 6} y={y(hovered.rank)} dominantBaseline="middle" fontSize={CHART_FS} fontWeight="700" fill="var(--accent)">Wk {hovered.week}: {ordinal(hovered.rank)}</text>}
             {cr(hover) != null && (
               <>
                 <line x1={PAD.l} x2={W - PAD.r} y1={y(cr(hover))} y2={y(cr(hover))} stroke={CMP} strokeWidth="2" strokeDasharray="4 4" opacity="0.85" />
-                {!compact && <text x={W - PAD.r + 6} y={y(cr(hover)) + (Math.abs(y(cr(hover)) - y(hovered.rank)) < 14 ? (cr(hover) > hovered.rank ? 14 : -14) : 0)} dominantBaseline="middle" fontSize={CHART_FS} fontWeight="700" fill={CMP}>{cmpShort}: {ordinal(cr(hover))}</text>}
               </>
             )}
           </g>
@@ -439,14 +475,14 @@ function RankChart({ title, hint, ranks, teams, zones, onPick, action, cmpRanks,
 }
 
 // One value per week, up or down from zero: green above, red below. Used for luck and projections.
-function WeeklyDivergingChart({ title, hint, weeks, getValue, unit, posLabel, negLabel, onPick, total, below, getCmp, cmpName, cmpShort }) {
+function WeeklyDivergingChart({ title, hint, weeks, getValue, unit, yLabel, posLabel, negLabel, onPick, total, below, getCmp, cmpName, cmpShort }) {
   const [hover, setHover] = useState(null);
   const [svgRef, W] = useFitWidth(760);
   const items = weeks.map(w => ({ week: w.week, value: getValue(w), cmp: getCmp ? getCmp(w) : NaN })).filter(i => Number.isFinite(i.value));
   if (items.length === 0) return null;
   const compact = W < COMPACT_W;
   const H = compact ? 210 : 230;
-  const PAD = compact ? { l: 36, r: 8, t: 18, b: 26 } : { l: 40, r: 96, t: 18, b: 26 };
+  const PAD = compact ? { l: 36, r: 8, t: 18, b: 26 } : { l: 40, r: 12, t: 18, b: 26 };
   const cmpItems = items.filter(i => Number.isFinite(i.cmp));
   const comparing = cmpItems.length > 0;
   const cmpTotal = cmpItems.reduce((s, i) => s + i.cmp, 0);
@@ -463,6 +499,12 @@ function WeeklyDivergingChart({ title, hint, weeks, getValue, unit, posLabel, ne
   return (
     <ChartCard
       title={title} hint={hint}
+      readout={hovered ? (
+        <>
+          <span className="font-black" style={{ color: hovered.value >= 0 ? 'var(--pos)' : 'var(--neg)' }}>Week {hovered.week}: {signed(hovered.value)} {unit === 'LP' ? 'LP' : unit}</span>
+          {Number.isFinite(hovered.cmp) && <span style={{ color: CMP }}>{cmpShort || cmpName} {signed(hovered.cmp)}</span>}
+        </>
+      ) : null}
       legend={(
         <>
           <Swatch color="var(--pos)" label={`${posLabel} (${pos})`} />
@@ -473,6 +515,8 @@ function WeeklyDivergingChart({ title, hint, weeks, getValue, unit, posLabel, ne
       )}
     >
       <svg ref={svgRef} viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label={`${posLabel} and ${negLabel.toLowerCase()} by week`} style={{ fontFamily: DATA_FONT }} onMouseLeave={() => setHover(null)}>
+        <text x={PAD.l - 6} y={H - 9} textAnchor="end" fontSize="10" fontWeight="700" fill="var(--muted)">Week</text>
+        <text x={4} y={9} fontSize="10" fontWeight="700" fill="var(--muted)">{yLabel || unit}</text>
         {ticks.map(t => (
           <g key={t}>
             <line x1={PAD.l} x2={W - PAD.r} y1={y(t)} y2={y(t)} stroke={t === 0 ? 'var(--border2)' : 'var(--border)'} strokeOpacity={t === 0 ? 1 : 0.35} strokeWidth={t === 0 ? 1.5 : 1} />
@@ -482,11 +526,9 @@ function WeeklyDivergingChart({ title, hint, weeks, getValue, unit, posLabel, ne
         {hovered && (
           <g pointerEvents="none">
             <line x1={PAD.l} x2={W - PAD.r} y1={y(hovered.value)} y2={y(hovered.value)} stroke={hovered.value >= 0 ? 'var(--pos)' : 'var(--neg)'} strokeWidth="2" strokeDasharray="4 4" opacity="0.85" />
-            {!compact && <text x={W - PAD.r + 6} y={y(hovered.value)} dominantBaseline="middle" fontSize={CHART_FS} fontWeight="700" fill={hovered.value >= 0 ? 'var(--pos)' : 'var(--neg)'}>Wk {hovered.week}: {signed(hovered.value)}</text>}
             {Number.isFinite(hovered.cmp) && (
               <>
                 <line x1={PAD.l} x2={W - PAD.r} y1={y(hovered.cmp)} y2={y(hovered.cmp)} stroke={CMP} strokeWidth="2" strokeDasharray="4 4" opacity="0.85" />
-                {!compact && <text x={W - PAD.r + 6} y={y(hovered.cmp) + (Math.abs(y(hovered.cmp) - y(hovered.value)) < 14 ? (hovered.cmp > hovered.value ? -14 : 14) : 0)} dominantBaseline="middle" fontSize={CHART_FS} fontWeight="700" fill={CMP}>{cmpShort}: {signed(hovered.cmp)}</text>}
               </>
             )}
           </g>
@@ -583,7 +625,6 @@ function LineCompareChart({ title, hint, weeks, series, onPick }) {
         {hw && (
           <g pointerEvents="none">
             <line x1={x(hover)} x2={x(hover)} y1={PAD.t} y2={H - PAD.b} stroke="var(--border2)" strokeDasharray="4 4" />
-            {!compact && <text x={W - PAD.r + 6} y={PAD.t + 8} fontSize={CHART_FS} fontWeight="700" fill="var(--text)">Wk {hw.week}</text>}
             {!compact && shown.map((s, i) => Number.isFinite(hw[s.key]) && <text key={s.key} x={W - PAD.r + 6} y={PAD.t + 24 + i * 14} fontSize={CHART_FS} fontWeight={focus === s.key ? 900 : 700} fill={s.color} opacity={dim(s.key) ? 0.45 : 1}>{s.short} {hw[s.key].toFixed(2)}</text>)}
           </g>
         )}
@@ -609,7 +650,7 @@ function EfficiencyChart({ weeks, onPick, misses = [], perfectWeeks = 0, avgLeft
   if (items.length === 0) return null;
   const compact = W < COMPACT_W;
   const H = compact ? 200 : 220;
-  const PAD = compact ? { l: 38, r: 8, t: 16, b: 26 } : { l: 40, r: 96, t: 16, b: 26 };
+  const PAD = compact ? { l: 38, r: 8, t: 16, b: 26 } : { l: 40, r: 12, t: 16, b: 26 };
   const cmpItems = items.filter(i => Number.isFinite(i.cmp));
   const cmpPct = cmpItems.length ? cmpItems.reduce((s, i) => s + i.cmp, 0) / cmpItems.length : null;
   const floor = Math.max(0, Math.floor((Math.min(...items.flatMap(i => [i.pct, i.cmp].filter(Number.isFinite))) - 5) / 10) * 10);
@@ -620,11 +661,19 @@ function EfficiencyChart({ weeks, onPick, misses = [], perfectWeeks = 0, avgLeft
   const colorFor = (p) => (p >= 90 ? 'var(--pos)' : p >= 80 ? 'var(--live)' : 'var(--neg)');
   const hovered = hover != null ? items.find(i => i.week === hover) : null;
   return (
-    <ChartCard title={<span title="Your score as a share of the best lineup you could have started that week">Lineup efficiency</span>} hint={leftTotal != null ? `${leftTotal.toFixed(1)} pts left on the bench${worstWeek ? ` · worst Week ${worstWeek.week} (${worstWeek.left.toFixed(2)})` : ''}` : null}
+    <ChartCard readout={hovered ? (
+        <>
+          <span className="font-black" style={{ color: colorFor(hovered.pct) }}>Week {hovered.week}: {hovered.pct.toFixed(1)}% of your best lineup</span>
+          <span>{hovered.left.toFixed(2)} pts left on the table</span>
+          {Number.isFinite(hovered.cmp) && <span style={{ color: CMP }}>{cmp.name} {hovered.cmp.toFixed(1)}%</span>}
+        </>
+      ) : null} title={<span title="Your score as a share of the best lineup you could have started that week">Lineup efficiency</span>} hint={leftTotal != null ? `${leftTotal.toFixed(1)} pts left on the bench${worstWeek ? ` · worst Week ${worstWeek.week} (${worstWeek.left.toFixed(2)})` : ''}` : null}
       legend={<><Swatch color="var(--pos)" label="90%+" /><Swatch color="var(--live)" label="80–90%" /><Swatch color="var(--neg)" label="Under 80%" />{cmpPct != null && <span className="flex items-center gap-1.5 font-semibold" style={{ color: CMP }}><span className="inline-block h-2.5 w-2.5 rotate-45 border-2 border-[var(--surface)]" style={{ background: CMP }} />{cmp.name}</span>}</>}>
       <div className={wide ? 'xl:grid xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] xl:items-start xl:gap-6' : ''}>
       <div>
       <svg ref={svgRef} viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label="Lineup efficiency by week" style={{ fontFamily: DATA_FONT }} onMouseLeave={() => setHover(null)}>
+        <text x={PAD.l - 6} y={H - 9} textAnchor="end" fontSize="10" fontWeight="700" fill="var(--muted)">Week</text>
+        <text x={4} y={9} fontSize="10" fontWeight="700" fill="var(--muted)">% of best lineup</text>
         {ticks.map(t => (
           <g key={t}>
             <line x1={PAD.l} x2={W - PAD.r} y1={y(t)} y2={y(t)} stroke="var(--border)" strokeOpacity="0.35" />
@@ -634,11 +683,9 @@ function EfficiencyChart({ weeks, onPick, misses = [], perfectWeeks = 0, avgLeft
         {hovered && (
           <g pointerEvents="none">
             <line x1={PAD.l} x2={W - PAD.r} y1={y(hovered.pct)} y2={y(hovered.pct)} stroke={colorFor(hovered.pct)} strokeWidth="2" strokeDasharray="4 4" opacity="0.85" />
-            {!compact && <text x={W - PAD.r + 6} y={y(hovered.pct)} dominantBaseline="middle" fontSize={CHART_FS} fontWeight="700" fill={colorFor(hovered.pct)}>Wk {hovered.week}: {hovered.pct.toFixed(1)}%</text>}
             {Number.isFinite(hovered.cmp) && (
               <>
                 <line x1={PAD.l} x2={W - PAD.r} y1={y(hovered.cmp)} y2={y(hovered.cmp)} stroke={CMP} strokeWidth="2" strokeDasharray="4 4" opacity="0.85" />
-                {!compact && <text x={W - PAD.r + 6} y={y(hovered.cmp) + (Math.abs(y(hovered.cmp) - y(hovered.pct)) < 14 ? (hovered.cmp > hovered.pct ? -14 : 14) : 0)} dominantBaseline="middle" fontSize={CHART_FS} fontWeight="700" fill={CMP}>{cmp.short}: {hovered.cmp.toFixed(1)}%</text>}
               </>
             )}
           </g>
@@ -1721,6 +1768,10 @@ export default function MySeasonTab({
     () => closeGameRecords({ latestCompletedWeek, afcSeason, nfcSeason, schedule, afcManagers, nfcManagers }),
     [latestCompletedWeek, afcSeason, nfcSeason, schedule, afcManagers, nfcManagers]
   );
+  const awards = useMemo(
+    () => computeAwards({ latestCompletedWeek, afcSeason, nfcSeason, schedule, afcManagers, nfcManagers, standings, luck, seasonBoom, waiver, fleece, benchByWeek, standingsHistory, ownerIdMaps: { AFC: afcData?.ownerIdMap, NFC: nfcData?.ownerIdMap }, draft }),
+    [latestCompletedWeek, afcSeason, nfcSeason, schedule, afcManagers, nfcManagers, standings, luck, seasonBoom, waiver, fleece, benchByWeek, standingsHistory, afcData, nfcData, draft]
+  );
   const standingsWithDraft = useMemo(
     () => (standings || []).map(r => ({ ...r, draft: draftSlots?.get(`${r.conf}:${r.manager}`) ?? null })),
     [standings, draftSlots]
@@ -1913,6 +1964,8 @@ export default function MySeasonTab({
           twinName={twin ? who(twin, conf === 'AFC' ? 'NFC' : 'AFC') : null} />
       </section>
 
+      {weeks.length > 0 && <FunHighlights report={report} awards={awards} team={team} conf={conf} who={who} />}
+
       {weeks.length > 0 && <JumpBar prefix="ms-" onJump={(id) => window.dispatchEvent(new CustomEvent('ms-open', { detail: `ms-${id}` }))} items={report.myPicks.length > 0 ? JUMPS : JUMPS.filter(([id]) => id !== 'draft')} />}
 
       {weeks.length === 0 ? (
@@ -1937,18 +1990,23 @@ export default function MySeasonTab({
               )}
             </div>
           </Section>
+
+          {awards.length > 0 && <YourAwards awards={awards} team={team} conf={conf} who={who} />}
           </div>
 
           <Collapsible id="ms-graphs" title="Graphs" summary="Rank, luck and projections by week. Hover for numbers, tap a week to open it.">
-            <div className="grid gap-3 xl:grid-cols-2">
+            <div className="grid items-stretch gap-3 xl:grid-cols-2">
               {(report.ranks || report.overallRanks) && <RankSwitchCard report={report} conf={conf} confTeams={confTeams} onPick={pickWeek} cmp={cmp} />}
               <WeeklyDivergingChart title={<span title="Expected is what that week's score would earn against every team">Luck each week</span>} getCmp={w => cmp?.weeks[w.week]?.luck ?? NaN} cmpName={cmp?.name} cmpShort={cmp?.short}
                 hint={report.luck ? <><Abbr term="LP" /> earned {report.luck.wins.toFixed(1)} vs. {report.luck.expected.toFixed(1)} expected</> : null}
-                weeks={weeks} getValue={w => w.lpEarned - w.lpExpected} unit={STANDINGS_PTS.short} posLabel="Lucky weeks" negLabel="Unlucky weeks" total={luckTotal} onPick={pickWeek} />
+                weeks={weeks} getValue={w => w.lpEarned - w.lpExpected} unit={STANDINGS_PTS.short} yLabel="LP earned minus expected" posLabel="Lucky weeks" negLabel="Unlucky weeks" total={luckTotal} onPick={pickWeek} />
+              <WeeklyDivergingChart title={<span title="Your score minus your in-conference opponent's score that week">Margin each week</span>}
+                hint="Your in-conference game: points you won or lost by"
+                weeks={weeks.filter(w => Number.isFinite(w.intraOppScore))} getValue={w => w.score - w.intraOppScore} unit="pts" yLabel="Points margin" posLabel="Won by" negLabel="Lost by" onPick={pickWeek} />
               {projWeeks.length > 0 && (
                 <WeeklyDivergingChart title={<span title="Your score minus the pregame projection for the lineup you started">Vs. projections each week</span>} getCmp={w => cmp?.weeks[w.week]?.projDelta ?? NaN} cmpName={cmp?.name} cmpShort={cmp?.short}
                   hint={`Beat it in ${projWeeks.filter(w => w.score > w.projected).length} of ${projWeeks.length} weeks`}
-                  weeks={weeks} getValue={w => (Number.isFinite(w.projected) ? w.score - w.projected : NaN)} unit="pts" posLabel="Beat projection" negLabel="Missed projection" total={projTotal} onPick={pickWeek}
+                  weeks={weeks} getValue={w => (Number.isFinite(w.projected) ? w.score - w.projected : NaN)} unit="pts" yLabel="Points vs. projection" posLabel="Beat projection" negLabel="Missed projection" total={projTotal} onPick={pickWeek}
                   below={(
                     <details className="mt-1 text-xs text-[var(--text2)]">
                       <summary className={`inline-flex min-h-10 cursor-pointer items-center ${TAP}`}>Scores vs. projections</summary>
@@ -1971,7 +2029,7 @@ export default function MySeasonTab({
 
           <Collapsible id="ms-context" title="League context" summary="Where your team sits among everyone: scoring, close games, the draft and roster moves. You're the larger dot or highlighted row.">
             <div className="space-y-3">
-              <PfPaScatter rows={standings} highlight={team} hexColorMap={hexColorMap} />
+              <div className="mx-auto w-full max-w-3xl"><PfPaScatter rows={standings} highlight={team} hexColorMap={hexColorMap} /></div>
               <CloseGames records={closeRecords} highlight={team} />
               <DraftVsFinish standings={standingsWithDraft} highlight={team} hexColorMap={hexColorMap} />
               <MovesVsFinish standings={standings} highlight={team} hexColorMap={hexColorMap} />

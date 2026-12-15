@@ -1,11 +1,14 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { useNameDisplay } from '../context/NameDisplayContext';
 import { useTeamLogo } from '../context/TeamLogoContext';
 import { FunCard, DivergingMeterBody, LuckMeter, SeasonBoomOrBustMeter, WaiverWireMeter, FleeceMeter, ConfTag } from './FunVisuals';
 import { Segmented } from './ui';
+import ExportControls from './ExportControls';
+import useElementPngExport from '../hooks/useElementPngExport';
 import { weekTeamResults } from '../lib/funStats';
 import { buildPostseasonSeeds } from '../lib/statsMath';
 import { HIGH_SCORE_PRIZES } from '../lib/highScorePrizes';
+import { computeAwards } from '../lib/seasonAwards';
 
 // Season Summary: the regular season in graphs, league-wide or for one conference. Every number is
 // computed from the real Sleeper data the rest of the site already loads. Nothing is estimated or
@@ -508,10 +511,133 @@ export function HeadToHead({ afcSeason, nfcSeason, rows, latestCompletedWeek, sc
   );
 }
 
+// ---- Season awards ------------------------------------------------------------------------------
+// Every fun award, with the winner and the next two places for the chosen scope. A tie at the top is
+// shown as "+N tied" rather than picking one at random.
+// One award as a card that can be exported on its own (the share button), e.g. for the group chat.
+function AwardCard({ a, ranking, tied, highlight, hexColorMap }) {
+  const { displayName } = useNameDisplay();
+  const ref = useRef(null);
+  const imageExport = useElementPngExport(ref, `lenzone-award-${a.id}`, { minWidth: 460 });
+  const win = ranking[0];
+  const mine = highlight === win.manager;
+  return (
+    <div ref={ref} data-mode={imageExport.exportTheme} data-scheme={imageExport.scheme} data-my-team={mine ? 'true' : undefined}
+      className={`relative rounded-xl border border-[var(--border)] p-3 ${mine ? 'bg-[var(--accent)]/10' : 'bg-[var(--surface2)]/40'}`}>
+      <div className="flex items-start justify-between gap-2">
+        <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--muted)]">{a.title}</p>
+        <span className="flex items-center gap-1.5">
+          <span aria-hidden="true" className="text-xl leading-none">{a.emoji}</span>
+          <ExportControls theme={imageExport.exportTheme} onThemeChange={imageExport.setExportTheme} onCopy={imageExport.copyPng} onDownload={imageExport.downloadPng}
+            exporting={imageExport.exporting} copyState={imageExport.copyState} downloadState={imageExport.downloadState} label="Share" />
+        </span>
+      </div>
+      <div className="mt-1.5"><TeamBit manager={win.manager} conf={win.conf} size={28} color={colorOf(hexColorMap, win.manager, win.conf)} name={displayName(win.manager, win.conf)} strong /></div>
+      <p className="mt-1 text-sm font-black tabular-nums text-[var(--text)]">{win.display}{tied > 1 ? <span className="ml-1.5 text-[11px] font-semibold text-[var(--muted)]">+{tied - 1} tied</span> : null}</p>
+      <p className="mt-0.5 text-[11px] leading-snug text-[var(--muted)]">{a.blurb}</p>
+      {ranking.length > 2 && !a.manual && (
+        <ol className="mt-2 space-y-0.5 border-t border-[var(--border)] pt-1.5 text-[11px] text-[var(--text2)]">
+          {ranking.slice(1, 3).map((r, i) => (
+            <li key={`${r.conf}:${r.manager}`} className="flex items-center justify-between gap-2" style={highlight === r.manager ? { fontWeight: 800 } : undefined}>
+              <span className="flex min-w-0 items-center gap-1.5"><span className="w-3 shrink-0 text-[var(--muted)]">{i + 2}</span><TeamBit manager={r.manager} conf={r.conf} size={16} color={colorOf(hexColorMap, r.manager, r.conf)} name={displayName(r.manager, r.conf)} /></span>
+              <span className="shrink-0 tabular-nums">{r.display}</span>
+            </li>
+          ))}
+        </ol>
+      )}
+    </div>
+  );
+}
+export function AwardsBoard({ awards, scope = 'ALL', highlight = null, hexColorMap = null }) {
+  const cards = awards.map(a => {
+    const ranking = scope === 'ALL' ? a.ranking : a.ranking.filter(r => r.conf === scope);
+    if ((a.manual || a.single) ? ranking.length < 1 : ranking.length < 2) return null;
+    const tied = (a.manual || a.single) ? 1 : ranking.filter(r => r.display === ranking[0].display).length;
+    return { a, ranking, tied };
+  }).filter(Boolean);
+  return (
+    <FunCard chartId="season-awards" title="Season Awards"
+      subtitle={`${cards.length} awards, all computed from real results${scope === 'ALL' ? ' across the whole league' : ` within the ${scope}`} (plus the commissioner's picks). Runners-up underneath. Tap Share on any card for its own image.`}>
+      {cards.length ? (
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          {cards.map(c => <AwardCard key={c.a.id} {...c} highlight={highlight} hexColorMap={hexColorMap} />)}
+        </div>
+      ) : empty('No awards yet.')}
+    </FunCard>
+  );
+}
+
+// ---- Rivalry: any two teams, head to head ------------------------------------------------------------
+// Every game the two teams played each other this season (in-conference or cross-conference), plus
+// their season lines side by side. Real scores only; two teams that never met show that plainly.
+export function rivalryGames(a, b, { latestCompletedWeek, afcSeason, nfcSeason, schedule, afcManagers, nfcManagers }) {
+  const games = [];
+  for (let w = 1; w <= latestCompletedWeek; w++) {
+    const row = weekTeamResults(w, afcSeason, nfcSeason, schedule, afcManagers, nfcManagers).find(r => r.manager === a.manager && r.conf === a.conf);
+    if (!row) continue;
+    if (row.intraOpp === b.manager && b.conf === a.conf) games.push({ week: w, kind: 'In-conference', mine: row.score, theirs: row.intraOppScore });
+    if (row.crossOpp === b.manager && b.conf !== a.conf) games.push({ week: w, kind: 'Cross-conference', mine: row.score, theirs: row.crossOppScore });
+  }
+  return games.filter(g => g.theirs != null);
+}
+export function RivalryCard({ standings, highlight = null, hexColorMap = null, ...data }) {
+  const { displayName } = useNameDisplay();
+  const teams = useMemo(() => [...(standings || [])].sort((x, y) => displayName(x.manager, x.conf).localeCompare(displayName(y.manager, y.conf))), [standings, displayName]);
+  const keyOf = (r) => `${r.conf}:${r.manager}`;
+  const byKey = new Map((standings || []).map(r => [keyOf(r), r]));
+  const [aKey, setA] = useState(() => (highlight && [...byKey.values()].find(r => r.manager === highlight) ? keyOf([...byKey.values()].find(r => r.manager === highlight)) : (standings?.[0] ? keyOf(standings[0]) : '')));
+  const [bKey, setB] = useState(() => (standings?.length > 1 ? keyOf(standings[1]) : ''));
+  const A = byKey.get(aKey), B = byKey.get(bKey);
+  const games = useMemo(() => (A && B && aKey !== bKey ? rivalryGames(A, B, data) : []), [A, B, aKey, bKey, data.latestCompletedWeek, data.afcSeason, data.nfcSeason]); // eslint-disable-line react-hooks/exhaustive-deps
+  const w = games.filter(g => g.mine > g.theirs).length, l = games.filter(g => g.mine < g.theirs).length;
+  const margin = games.length ? games.reduce((s, g) => s + (g.mine - g.theirs), 0) / games.length : null;
+  const select = (value, onChange, label) => (
+    <label className="flex min-w-0 flex-1 flex-col gap-1 text-[11px] font-bold uppercase tracking-wider text-[var(--muted)]">{label}
+      <select value={value} onChange={e => onChange(e.target.value)} className="min-h-10 rounded-lg border border-[var(--border)] bg-[var(--surface2)] px-2 text-sm font-semibold normal-case tracking-normal text-[var(--text)]">
+        {teams.map(r => <option key={keyOf(r)} value={keyOf(r)}>{displayName(r.manager, r.conf)} ({r.conf})</option>)}
+      </select>
+    </label>
+  );
+  const line = (r) => r && [
+    ['Record', r.overallRecord], ['Standing', `${r.rank}${['th', 'st', 'nd', 'rd'][(r.rank % 100 - 20) % 10] || ['th', 'st', 'nd', 'rd'][r.rank % 100] || 'th'} in ${r.conf}`],
+    ['Points for', Number(r.pf).toFixed(1)], ['League Points', Number(r.totalPts).toFixed(1)]
+  ];
+  return (
+    <FunCard chartId="rivalry" title="Rivalry Card" subtitle="Pick any two teams. Every game they played each other this season, with their season lines side by side.">
+      <div className="flex flex-wrap items-end gap-3">{select(aKey, setA, 'Team A')}<span className="pb-2 text-sm font-black text-[var(--muted)]">vs</span>{select(bKey, setB, 'Team B')}</div>
+      {A && B && aKey !== bKey ? (
+        <div className="mt-4 space-y-3">
+          <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3">
+            <div className="flex flex-col items-center gap-1 text-center"><TeamBit manager={A.manager} conf={A.conf} size={40} color={colorOf(hexColorMap, A.manager, A.conf)} /><span className="text-sm font-extrabold text-[var(--text)]">{displayName(A.manager, A.conf)}</span></div>
+            <div className="text-center"><div className="font-display text-3xl font-black tabular-nums text-[var(--text)]">{games.length ? `${w}-${l}` : '—'}</div><div className="text-[11px] font-semibold text-[var(--muted)]">{games.length ? `${games.length} meeting${games.length === 1 ? '' : 's'}${margin != null ? ` · avg margin ${margin > 0 ? '+' : ''}${margin.toFixed(1)}` : ''}` : 'never met this season'}</div></div>
+            <div className="flex flex-col items-center gap-1 text-center"><TeamBit manager={B.manager} conf={B.conf} size={40} color={colorOf(hexColorMap, B.manager, B.conf)} /><span className="text-sm font-extrabold text-[var(--text)]">{displayName(B.manager, B.conf)}</span></div>
+          </div>
+          {games.length > 0 && (
+            <ul className="divide-y divide-[var(--border2)] text-sm">
+              {games.map(g => (
+                <li key={g.week} className="grid grid-cols-[4rem_1fr_auto] items-center gap-2 py-1.5">
+                  <span className="text-xs font-bold uppercase tracking-wider text-[var(--muted)]">Wk {g.week}</span>
+                  <span className="text-xs text-[var(--text2)]">{g.kind}</span>
+                  <span className="font-bold tabular-nums"><span className={g.mine > g.theirs ? 'text-[var(--pos)]' : 'text-[var(--text2)]'}>{g.mine.toFixed(2)}</span> – <span className={g.theirs > g.mine ? 'text-[var(--pos)]' : 'text-[var(--text2)]'}>{g.theirs.toFixed(2)}</span></span>
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className="grid grid-cols-[1fr_auto_1fr] gap-x-3 gap-y-1 border-t border-[var(--border)] pt-2 text-sm">
+            {line(A).map(([label, v], i) => (
+              <React.Fragment key={label}><span className="text-right font-bold tabular-nums text-[var(--text)]">{v}</span><span className="text-center text-[11px] font-bold uppercase tracking-wider text-[var(--muted)]">{label}</span><span className="font-bold tabular-nums text-[var(--text)]">{line(B)[i][1]}</span></React.Fragment>
+            ))}
+          </div>
+        </div>
+      ) : empty('Pick two different teams.')}
+    </FunCard>
+  );
+}
+
 // ---- The tab ------------------------------------------------------------------------------------
 export default function SeasonSummaryTab({
   standings, afcSeason, nfcSeason, schedule, afcManagers, nfcManagers, latestCompletedWeek, benchByWeek,
-  standingsHistory, highlight = null, hexColorMap = null, luck = null, seasonBoom = null, waiver = null, fleece = null, afcData = null, nfcData = null
+  standingsHistory, highlight = null, hexColorMap = null, luck = null, seasonBoom = null, waiver = null, fleece = null, afcData = null, nfcData = null, draft = null
 }) {
   const [scope, setScope] = useState('ALL');
   const inScope = (r) => scope === 'ALL' || r.conf === scope;
@@ -528,6 +654,10 @@ export default function SeasonSummaryTab({
     () => weeklyHighScores({ latestCompletedWeek, afcSeason, nfcSeason, scope }),
     [latestCompletedWeek, afcSeason, nfcSeason, scope]
   );
+  const awards = useMemo(
+    () => computeAwards({ latestCompletedWeek, afcSeason, nfcSeason, schedule, afcManagers, nfcManagers, standings, luck, seasonBoom, waiver, fleece, benchByWeek, standingsHistory, ownerIdMaps: { AFC: afcData?.ownerIdMap, NFC: nfcData?.ownerIdMap }, draft }),
+    [latestCompletedWeek, afcSeason, nfcSeason, schedule, afcManagers, nfcManagers, standings, luck, seasonBoom, waiver, fleece, benchByWeek, standingsHistory, afcData, nfcData, draft]
+  );
   const label = scope === 'ALL' ? 'the whole league' : `the ${scope}`;
   return (
     <div className="mx-auto w-full max-w-7xl space-y-6 animate-fade-in">
@@ -540,11 +670,13 @@ export default function SeasonSummaryTab({
           options={[{ value: 'ALL', label: 'Whole league' }, { value: 'NFC', label: 'NFC' }, { value: 'AFC', label: 'AFC' }]} />
       </div>
       <Superlatives items={records} hexColorMap={hexColorMap} />
+      <AwardsBoard awards={awards} scope={scope} highlight={highlight} hexColorMap={hexColorMap} />
       <PlayoffSeeds rows={standings} scope={scope} highlight={highlight} hexColorMap={hexColorMap} latestCompletedWeek={latestCompletedWeek} />
       <WeeklyHighScores items={highs} scope={scope} afcData={afcData} nfcData={nfcData} hexColorMap={hexColorMap} highlight={highlight} />
       <PfPaScatter rows={rows} highlight={highlight} hexColorMap={hexColorMap} />
       <RankRace history={standingsHistory} latestCompletedWeek={latestCompletedWeek} highlight={highlight} hexColorMap={hexColorMap} scope={scope} />
       <HeadToHead afcSeason={afcSeason} nfcSeason={nfcSeason} rows={standings} latestCompletedWeek={latestCompletedWeek} scope={scope} highlight={highlight} hexColorMap={hexColorMap} />
+      <RivalryCard standings={standings} highlight={highlight} hexColorMap={hexColorMap} latestCompletedWeek={latestCompletedWeek} afcSeason={afcSeason} nfcSeason={nfcSeason} schedule={schedule} afcManagers={afcManagers} nfcManagers={nfcManagers} />
       <CloseGames records={close} highlight={highlight} />
       <BenchPoints benchByWeek={benchByWeek} standings={standings} highlight={highlight} scope={scope} />
       <DraftVsFinish standings={rows} highlight={highlight} hexColorMap={hexColorMap} scope={scope} />

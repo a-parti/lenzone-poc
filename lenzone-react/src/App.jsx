@@ -2711,7 +2711,7 @@ export default function App() {
               afcManagers={afcManagers} nfcManagers={nfcManagers}
               latestCompletedWeek={latestCompletedWeek} benchByWeek={funBenchByWeek}
               standingsHistory={standingsHistory} highlight={resolvedMyTeamManager}
-              hexColorMap={teamHexColorMap} luck={funLuck} seasonBoom={funSeasonBoom} waiver={funWaiver} fleece={funFleece}
+              hexColorMap={teamHexColorMap} luck={funLuck} seasonBoom={funSeasonBoom} waiver={funWaiver} fleece={funFleece} draft={funDraft}
               afcData={afcData} nfcData={nfcData}
             />
           </Suspense>

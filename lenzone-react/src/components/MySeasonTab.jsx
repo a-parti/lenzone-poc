@@ -1711,7 +1711,7 @@ export default function MySeasonTab({
   team, onPickTeam, afcManagers, nfcManagers, latestCompletedWeek, seasonWeeks,
   afcSeason, nfcSeason, schedule, standings, luck, boomBust, seasonBoom, sitStart, waiver, fleece, prizes, benchByWeek,
   standingsHistory, playersDB, draft, afcTransactions, nfcTransactions, afcRosterIdMap, nfcRosterIdMap,
-  afcData, nfcData, projectionsByWeek, nflByTeamWeek, weekStats, statsLoaded, draftSlots = null
+  afcData, nfcData, projectionsByWeek, nflByTeamWeek, weekStats, statsLoaded, draftSlots = null, hexColorMap = null
 }) {
   const { openPreview } = useMatchupPreview();
   const who = useWhoLabel();
@@ -1971,10 +1971,10 @@ export default function MySeasonTab({
 
           <Collapsible id="ms-context" title="League context" summary="Where your team sits among everyone: scoring, close games, the draft and roster moves. You're the larger dot or highlighted row.">
             <div className="space-y-3">
-              <PfPaScatter rows={standings} highlight={team} />
+              <PfPaScatter rows={standings} highlight={team} hexColorMap={hexColorMap} />
               <CloseGames records={closeRecords} highlight={team} />
-              <DraftVsFinish standings={standingsWithDraft} highlight={team} />
-              <MovesVsFinish standings={standings} highlight={team} />
+              <DraftVsFinish standings={standingsWithDraft} highlight={team} hexColorMap={hexColorMap} />
+              <MovesVsFinish standings={standings} highlight={team} hexColorMap={hexColorMap} />
             </div>
           </Collapsible>
 

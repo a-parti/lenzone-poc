@@ -2711,6 +2711,8 @@ export default function App() {
               afcManagers={afcManagers} nfcManagers={nfcManagers}
               latestCompletedWeek={latestCompletedWeek} benchByWeek={funBenchByWeek}
               standingsHistory={standingsHistory} highlight={resolvedMyTeamManager}
+              hexColorMap={teamHexColorMap} luck={funLuck} seasonBoom={funSeasonBoom} waiver={funWaiver} fleece={funFleece}
+              afcData={afcData} nfcData={nfcData}
             />
           </Suspense>
         )}
@@ -2719,6 +2721,7 @@ export default function App() {
         {activeTab === "myseason" && (
           <Suspense fallback={<SkeletonRows rows={5} />}>
             <MySeasonTab
+              hexColorMap={teamHexColorMap}
               team={resolvedMyTeamManager} onPickTeam={chooseMyTeam}
               afcManagers={afcManagers} nfcManagers={nfcManagers}
               latestCompletedWeek={latestCompletedWeek} seasonWeeks={SEASON_WEEKS}

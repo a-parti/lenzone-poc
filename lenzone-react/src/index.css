@@ -1122,13 +1122,15 @@ button.playoff-team-row:hover { background: color-mix(in srgb, var(--conf) 13%, 
    never needs a third line -- the PNG export re-flows text rather than clipping it). */
 .playoff-team-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .78rem; font-weight: 850; line-height: 1.12; }
 .playoff-team-secondary { display: block; margin-top: .08rem; color: var(--muted); font-size: .69rem; line-height: 1.05; white-space: nowrap; }
+/* A row that shows a score has little room left: let the name use two lines instead of the real-name line. */
+.playoff-team-row.has-score .playoff-team-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow: hidden; text-overflow: clip; line-height: 1.1; font-size: .74rem; }
+.playoff-team-row.has-score .playoff-team-secondary { display: none; }
 .playoff-score { flex: 0 0 auto; font-variant-numeric: tabular-nums; font-size: .78rem; font-weight: 900; }
 .playoff-matchup-divider { height: 1px; margin: 0 .5rem; background: var(--border); }
 .playoff-matchup-status { display: flex; align-items: center; justify-content: flex-end; gap: .35rem; height: 22px; padding: 0 .55rem; border-top: 1px solid var(--border); color: var(--muted); font-size: .69rem; font-weight: 800; text-transform: uppercase; letter-spacing: .05em; }
 .playoff-matchup-status.status-live { color: var(--live); }
 .playoff-matchup-status.status-live::before { content: ''; width: .45rem; height: .45rem; border-radius: 999px; background: var(--live); box-shadow: 0 0 0 3px color-mix(in srgb, var(--live) 25%, transparent); }
 .playoff-matchup-status.status-final { color: var(--pos); }
-.playoff-matchup-status.status-missing { color: var(--neg); }
 .playoff-matchup-prizes { display: grid; grid-template-columns: 1fr 1fr; border-top: 1px solid color-mix(in srgb, var(--conf) 38%, var(--border)); background: color-mix(in srgb, var(--conf) 8%, var(--surface)); }
 .playoff-matchup-prizes span { padding: .35rem .2rem; color: var(--muted); font-size: .69rem; font-weight: 800; line-height: 1.2; text-align: center; text-transform: uppercase; letter-spacing: .03em; }
 .playoff-matchup-prizes span + span { border-left: 1px solid color-mix(in srgb, var(--conf) 30%, var(--border)); }

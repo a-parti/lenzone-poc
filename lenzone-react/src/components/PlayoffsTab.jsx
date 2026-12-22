@@ -181,7 +181,7 @@ function TeamRow({ team, score, placeholder, conf, activeManager, onHover, onSel
   return (
     <button
       type="button"
-      className={`playoff-team-row ${isActive ? 'is-highlighted' : ''} ${isDimmed ? 'is-dimmed' : ''} ${winner ? 'is-winner' : ''} ${loser ? 'is-loser' : ''}`}
+      className={`playoff-team-row ${isActive ? 'is-highlighted' : ''} ${isDimmed ? 'is-dimmed' : ''} ${winner ? 'is-winner' : ''} ${loser ? 'is-loser' : ''} ${score != null ? 'has-score' : ''}`}
       onMouseEnter={() => onHover(teamKey)}
       onMouseLeave={() => onHover(null)}
       onFocus={() => onHover(teamKey)}
@@ -197,7 +197,6 @@ function TeamRow({ team, score, placeholder, conf, activeManager, onHover, onSel
         <span className="playoff-team-name">{clip(primary, NAME_MAX)}</span>
         {secondary && secondary !== primary && <span className="playoff-team-secondary">{clip(secondary, SUBTEXT_MAX)}</span>}
       </span>
-      {winner && <Crown className="w-3.5 h-3.5 text-[var(--live)] shrink-0" aria-label="Advances" />}
       {score != null && <span className="playoff-score">{score.toFixed(1)}</span>}
     </button>
   );
@@ -208,9 +207,7 @@ function MatchupCard({ game, conf, accent, activeManager, onHover, onSelect, pla
     ? 'Final'
     : game.status === 'live'
       ? 'Live'
-      : game.status === 'missing'
-        ? 'Needs Sleeper update'
-        : `Week ${game.week}`;
+      : `Week ${game.week}`;
   const decided = Boolean(game.advancing);
   return (
     <div className={`playoff-matchup-card ${game.status === 'live' ? 'is-live' : ''} ${game.status === 'final' ? 'is-final' : ''}`} style={{ '--conf': accent }}>

@@ -217,7 +217,8 @@ export async function elementToPngCanvas(element, theme = 'dark', { padding = 28
       node.style.setProperty('max-height', 'none', 'important');
     }
     // Long names wrap in the image instead of being cut with an ellipsis.
-    if (frameView.getComputedStyle(node).textOverflow === 'ellipsis') {
+    // The bracket's fixed-size cards are the exception: their names are already shortened and must stay on one line.
+    if (frameView.getComputedStyle(node).textOverflow === 'ellipsis' && !node.closest('.playoff-tree-canvas, .playoff-overall-card')) {
       node.style.setProperty('overflow', 'visible', 'important');
       node.style.setProperty('text-overflow', 'clip', 'important');
       node.style.setProperty('white-space', 'normal', 'important');
@@ -251,6 +252,8 @@ export async function elementToPngCanvas(element, theme = 'dark', { padding = 28
       }
       const h = parseFloat(el.style.height);
       if (!(h > 0)) return;
+      // Bracket cards are positioned at exact heights so the connector lines meet them; leave those alone.
+      if (el.closest('.playoff-tree-canvas')) return;
       el.style.setProperty('min-height', `${h}px`, 'important');
       el.style.removeProperty('height');
       el.style.removeProperty('block-size');

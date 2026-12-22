@@ -62,7 +62,6 @@ function GameBlock({ entry, week, seedsLocked, projected, myTeam, openPreview })
   const status = !seedsLocked ? 'Projected seeds'
     : game.status === 'final' ? 'Final'
     : game.status === 'live' ? 'Live'
-    : game.status === 'missing' ? 'Needs Sleeper update'
     : `Week ${week}`;
   const statusCls = !seedsLocked ? 'text-[var(--proj)]' : game.status === 'live' ? 'text-[var(--live)]' : 'text-[var(--muted)]';
   const open = (m) => (bothSet ? () => openPreview(m, conf, week) : null);
